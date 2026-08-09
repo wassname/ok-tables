@@ -10,6 +10,7 @@ from great_tables import GT, html
 from tabulate import tabulate
 
 BLOCKS = "▁▂▃▄▅▆▇█"
+PARTIALS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
 ARROW = {"up": "↑", "down": "↓", "zero": "→0"}
 ANCHOR = re.compile(r'<a href="([^"]*)" title="([^"]*)">(.*?)</a>')
 NUMERIC = re.compile(r"[-+−]?[\d,]*\.?\d+%?")
@@ -20,6 +21,12 @@ def spark(values: list[float]) -> str:
     lo, hi = min(values), max(values)
     unit = [(v - lo) / (hi - lo) for v in values] if hi > lo else [0.5] * len(values)
     return "".join(BLOCKS[round(u * 7)] for u in unit)
+
+
+def bar(value: float, width: int = 10) -> str:
+    """A proportion as a bar, for the markdown answer to gt-extras' gt_plt_bar. 0.0 to 1.0."""
+    eighths = round(max(0.0, min(1.0, value)) * width * 8)
+    return "█" * (eighths // 8) + PARTIALS[eighths % 8]
 
 
 def cols_rank(gt: GT, **direction: str) -> GT:
@@ -54,6 +61,12 @@ def _label(gt: GT, col: str) -> str:
     return str(next(c.column_label for c in gt._boxhead if c.var == col))
 
 
+def _cell(value, wrap: str) -> str:
+    """A pipe would end the column, and great-tables' unicode minus would not match a grep for -."""
+    text = str(value).replace("|", r"\|").replace("−", "-")
+    return f"{wrap}{text}{wrap}"
+
+
 def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], str]:
     """Bold and italic per cell. Everything else great-tables can style has no markdown form."""
     out = {}
@@ -78,7 +91,8 @@ def to_markdown(gt: GT) -> str:
     notes = [(f.colname, f.footnotes[0]) for f in gt._footnotes if f.colname]
     fn_no = {col: i + 1 for i, (col, _) in enumerate(notes)}
 
-    headers, defs = [str(stub or "")], []
+    headers = [str(gt._stubhead or stub)] if stub else []
+    defs = []
     for col in cols:
         h = _label(gt, col)
         if m := ANCHOR.search(h):
@@ -91,19 +105,23 @@ def to_markdown(gt: GT) -> str:
             h += f"[^{fn_no[col]}]"
         headers.append(h)
 
-    rows = []
+    group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
+    rows, seen = [], None
     for i in range(len(body)):
-        stub_value = str(gt._tbl_data[stub][i]) if stub else ""
-        out = [f"{marks[(i, stub)]}{stub_value}{marks[(i, stub)]}" if (i, stub) in marks else stub_value]
+        if group and (g := gt._tbl_data[group][i]) != seen:
+            seen = g
+            rows.append([f"**{g}**"] + [""] * len(cols))  # markdown has no row groups, so label a row
+        out = [_cell(gt._tbl_data[stub][i], marks.get((i, stub), ""))] if stub else []
         for col in cols:
             v = body[col][i]  # great-tables only fills the body where a fmt_* ran
-            v, w = str(gt._tbl_data[col][i] if v is None else v), marks.get((i, col), "")
-            out.append(f"{w}{v}{w}")
+            out.append(_cell(gt._tbl_data[col][i] if v is None else v, marks.get((i, col), "")))
         rows.append(out)
 
     # align off the rendered strings, so pandas and polars behave the same
-    align = ["left"] + [("right" if all(NUMERIC.fullmatch(r[j + 1].strip("*")) for r in rows) else "left")
-                        for j in range(len(cols))]
+    off = 1 if stub else 0
+    numeric = [all(NUMERIC.fullmatch(c) for r in rows if (c := r[j + off].strip("*")))
+               for j in range(len(cols))]
+    align = ["left"] * off + ["right" if n else "left" for n in numeric]
     parts = []
     if gt._heading.title:
         parts += [f"## {gt._heading.title}", ""]

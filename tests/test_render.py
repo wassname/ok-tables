@@ -3,7 +3,7 @@ import polars as pl
 from great_tables import GT, loc, md, style
 from great_tables.data import airquality, islands
 
-from ok_tables import cols_rank, cols_tip, spark, to_markdown
+from ok_tables import bar, cols_rank, cols_tip, spark, to_markdown
 
 
 def gt_example() -> GT:
@@ -91,3 +91,42 @@ def test_readme_example_is_current():
 
     readme = Path(__file__).parents[1] / "README.md"
     assert to_markdown(table()).strip() in readme.read_text()
+
+
+def test_row_groups_become_a_label_row():
+    """markdown has no row groups, so groupname_col must not vanish silently."""
+    df = pl.DataFrame({"grp": ["a", "a", "b"], "m": ["x", "y", "z"], "v": [1.0, 2.0, 3.0]})
+    out = to_markdown(GT(df, rowname_col="m", groupname_col="grp"))
+    assert "| **a**" in out and "| **b**" in out
+    assert out.index("**a**") < out.index("| x") < out.index("**b**")
+
+
+def test_stubhead_label_and_hidden_columns():
+    df = pl.DataFrame({"m": ["x"], "v": [1.0], "secret": ["s"]})
+    out = to_markdown(GT(df, rowname_col="m").tab_stubhead(label="method").cols_hide("secret"))
+    assert "| method" in out and "secret" not in out and "| s " not in out
+
+
+def test_no_stub_means_no_empty_first_column():
+    out = to_markdown(GT(pl.DataFrame({"v": [1.0]})))
+    assert out.splitlines()[0].count("|") == 2, "one column, so two pipes and no empty stub cell"
+
+
+def test_pipe_is_escaped_and_minus_is_ascii():
+    """A raw pipe ends the column, and great-tables' unicode minus does not match a grep for -."""
+    df = pl.DataFrame({"raw": ["a|b"], "v": [-2.5]})
+    out = to_markdown(GT(df).fmt_percent("v", decimals=0))
+    assert r"a\|b" in out
+    assert "-250%" in out and "−" not in out
+
+
+def test_percent_and_integer_formats_carry_over():
+    df = pl.DataFrame({"v": [0.15], "n": [1000]})
+    out = to_markdown(GT(df).fmt_percent("v", decimals=0).fmt_integer("n"))
+    assert "15%" in out and "1,000" in out
+
+
+def test_bar_is_the_markdown_answer_to_gt_plt_bar():
+    assert bar(1.0) == "█" * 10
+    assert bar(0.0) == ""
+    assert len(bar(0.62)) == 7
