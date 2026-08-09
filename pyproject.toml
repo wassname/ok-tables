@@ -1,0 +1,17 @@
+[project]
+name = "ok-tables"
+version = "0.1.0"
+description = "One table description, rendered to GitHub markdown and to great-tables HTML, formatted once."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["polars>=1.0", "tabulate>=0.9", "sparklines>=0.4"]
+
+[project.optional-dependencies]
+html = ["great-tables>=0.16"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
