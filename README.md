@@ -54,10 +54,6 @@ Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it agains
 | Tue, Jun 8, 2010  | $1,050.81 | $1,063.15 | $1,042.17 | $1,062.00 |    6.19B |
 | Mon, Jun 7, 2010  | $1,065.84 | $1,071.36 | $1,049.86 | $1,050.47 |    5.47B |
 
-What is lost against their image: the shading, the drop shadow, and the column rules. What survives
-is every number, `fmt_currency`, `fmt_date`, `fmt_number(compact=True)`, `cols_hide`, and the
-alignment.
-
 ## A results table
 
 Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverable and clickable.
