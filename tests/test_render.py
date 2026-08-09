@@ -61,3 +61,13 @@ def test_spark_is_row_normalised_and_ascii_safe():
 @pytest.mark.parametrize("bad", [[1.0, 1.0, 1.0]])
 def test_spark_flat(bad):
     assert len(spark(bad)) == 3
+
+
+def test_readme_example_is_current():
+    """The README table is generated, so it must match what examples/steering.py prints now."""
+    from pathlib import Path
+
+    from examples.steering import t as example
+
+    readme = Path(__file__).parents[1] / "README.md"
+    assert to_markdown(example).strip() in readme.read_text()
