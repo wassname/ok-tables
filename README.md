@@ -30,7 +30,31 @@ gt.write_raw_html("results.html")
 disagree. `tab_style(weight="bold")` becomes `**`, `style="italic"` becomes `*`, `tab_spanner`
 becomes a header prefix, and `tab_footnote` becomes `[^1]`.
 
-## What comes out
+## The great-tables README example, as markdown
+
+Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it against
+[their rendered image](https://posit-dev.github.io/great-tables/assets/gt_sp500_table.svg).
+
+<!-- generated: uv run examples/sp500.py -->
+
+## S&P 500
+
+*2010-06-07 to 2010-06-14*
+
+| date              |      open |      high |       low |     close |   volume |
+|:------------------|----------:|----------:|----------:|----------:|---------:|
+| Mon, Jun 14, 2010 | $1,095.00 | $1,105.91 | $1,089.03 | $1,089.63 |    4.43B |
+| Fri, Jun 11, 2010 | $1,082.65 | $1,092.25 | $1,077.12 | $1,091.60 |    4.06B |
+| Thu, Jun 10, 2010 | $1,058.77 | $1,087.85 | $1,058.77 | $1,086.84 |    5.14B |
+| Wed, Jun 9, 2010  | $1,062.75 | $1,077.74 | $1,052.25 | $1,055.69 |    5.98B |
+| Tue, Jun 8, 2010  | $1,050.81 | $1,063.15 | $1,042.17 | $1,062.00 |    6.19B |
+| Mon, Jun 7, 2010  | $1,065.84 | $1,071.36 | $1,049.86 | $1,050.47 |    5.47B |
+
+What is lost against their image: the shading, the drop shadow, and the column rules. What survives
+is every number, `fmt_currency`, `fmt_date`, `fmt_number(compact=True)`, `cols_hide`, and the
+alignment.
+
+## A results table
 
 Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverable and clickable.
 

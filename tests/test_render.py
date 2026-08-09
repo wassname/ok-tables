@@ -1,5 +1,6 @@
 """A great-tables example, unchanged, must also render as markdown."""
 import polars as pl
+import pytest
 from great_tables import GT, loc, md, style
 from great_tables.data import airquality, islands
 
@@ -83,14 +84,14 @@ def test_no_stub_and_a_pandas_frame():
     assert out.count("|") > 0
 
 
-def test_readme_example_is_current():
-    """The README table is generated, so it must match what examples/steering.py prints now."""
+@pytest.mark.parametrize("module", ["examples.sp500", "examples.steering"])
+def test_readme_examples_are_current(module):
+    """Both README tables are generated, so they must match what the examples print now."""
+    from importlib import import_module
     from pathlib import Path
 
-    from examples.steering import table
-
-    readme = Path(__file__).parents[1] / "README.md"
-    assert to_markdown(table()).strip() in readme.read_text()
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    assert to_markdown(import_module(module).table()).strip() in readme
 
 
 def test_row_groups_become_a_label_row():

@@ -13,7 +13,7 @@ BLOCKS = "▁▂▃▄▅▆▇█"
 PARTIALS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
 ARROW = {"up": "↑", "down": "↓", "zero": "→0"}
 ANCHOR = re.compile(r'<a href="([^"]*)" title="([^"]*)">(.*?)</a>')
-NUMERIC = re.compile(r"[-+−]?[\d,]*\.?\d+%?")
+NUMERIC = re.compile(r"[-+−]?[$£€¥]?[\d,]*\.?\d+\s*[%KMBT]?")  # also currency and compact
 
 
 def spark(values: list[float]) -> str:
@@ -59,6 +59,12 @@ def cols_tip(gt: GT, **links: tuple[str, str]) -> GT:
 
 def _label(gt: GT, col: str) -> str:
     return str(next(c.column_label for c in gt._boxhead if c.var == col))
+
+
+def _at(frame, col: str, i: int):
+    """By position. A filtered pandas frame keeps its old labels, so `series[i]` would miss."""
+    series = frame[col]
+    return series.iloc[i] if hasattr(series, "iloc") else series[i]
 
 
 def _cell(value, wrap: str) -> str:
@@ -108,13 +114,13 @@ def to_markdown(gt: GT) -> str:
     group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
     rows, seen = [], None
     for i in range(len(body)):
-        if group and (g := gt._tbl_data[group][i]) != seen:
+        if group and (g := _at(gt._tbl_data, group, i)) != seen:
             seen = g
             rows.append([f"**{g}**"] + [""] * len(cols))  # markdown has no row groups, so label a row
-        out = [_cell(gt._tbl_data[stub][i], marks.get((i, stub), ""))] if stub else []
+        out = [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ""))] if stub else []
         for col in cols:
-            v = body[col][i]  # great-tables only fills the body where a fmt_* ran
-            out.append(_cell(gt._tbl_data[col][i] if v is None else v, marks.get((i, col), "")))
+            v = _at(body, col, i)  # great-tables only fills the body where a fmt_* ran
+            out.append(_cell(_at(gt._tbl_data, col, i) if v is None else v, marks.get((i, col), "")))
         rows.append(out)
 
     # align off the rendered strings, so pandas and polars behave the same
