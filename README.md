@@ -81,9 +81,7 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
 
-The floor takes the bold on `off`, because random steering disturbs least.
-
-## Limits
+## Limitations
 
 GitHub markdown has no shading, no colour and no merged cells, so `tab_style` colours,
 `opt_row_striping` and spanners as real spanning headers do not survive. Use the HTML view for
