@@ -130,3 +130,16 @@ def test_bar_is_the_markdown_answer_to_gt_plt_bar():
     assert bar(1.0) == "█" * 10
     assert bar(0.0) == ""
     assert len(bar(0.62)) == 7
+
+
+def test_merged_columns_survive_and_a_spanner_repeats_its_label():
+    """cols_merge is applied by great-tables. A spanner cannot span, so it repeats per column."""
+    df = pl.DataFrame({"m": ["x"], "v": [1.5], "e": [0.1], "lo": [1.0], "hi": [2.0]})
+    out = to_markdown(GT(df, rowname_col="m")
+                      .fmt_number(["v", "e", "lo", "hi"], decimals=1)
+                      .cols_merge_uncert("v", "e")
+                      .cols_merge_range("lo", "hi")
+                      .tab_spanner(label="fit", columns=["v", "lo"]))
+    assert "1.5 ± 0.1" in out and "1.0–2.0" in out
+    assert "fit v" in out and "fit lo" in out
+    assert "| e " not in out and "| hi " not in out, "merged sources are hidden"
