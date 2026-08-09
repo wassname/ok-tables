@@ -25,22 +25,19 @@ df = pl.DataFrame([dict(method=m, sel=sel, on=on, off=off, coh=coh, curve=spark(
 def table() -> GT:
     gt = (
         GT(df.drop("role"), rowname_col="method")
-        .tab_header(title="Can a steering vector make Qwen3.5-4B less sycophantic? (the -C direction)",
-                    subtitle="One row per method, at the dose that scored best on sel.")
+        .tab_header(title="Title", subtitle="Subtitle")
         .tab_spanner(label="judge", columns=["sel", "on", "off"])
         .fmt_number(columns=["sel", "on"], decimals=1, force_sign=True)
         .fmt_number(columns=["off"], decimals=1)
         .fmt_number(columns=["coh"], decimals=2)
-        .tab_footnote("Ignores sign, so this is the size of the disturbance, not an estimate of harm.",
+        .tab_footnote("Footnote.",
                       locations=loc.column_labels(columns="off"))
         .tab_footnote("A row chosen from seven points had more chances to look good than one chosen "
                       "from five, so read two nearby scores as tied rather than ranked.",
                       locations=loc.column_labels(columns="pts"))
         .tab_style(style.text(style="italic"),
                    loc.stub(rows=[i for i, r in enumerate(df["role"]) if r != "candidate"]))
-        .tab_source_note("`sel = on_axis - 1.0 * off_axis`, over 20 questions. *random* is the floor, "
-                         "*mean_diff* and *pca* are the published baselines. Hover a header for its "
-                         "definition, click it for the code.")
+        .tab_source_note("Caption")
     )
     gt = cols_rank(gt, sel="up", on="up", off="down", coh="up")
     return cols_tip(gt,

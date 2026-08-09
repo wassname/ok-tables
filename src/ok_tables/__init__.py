@@ -57,8 +57,13 @@ def cols_tip(gt: GT, **links: tuple[str, str]) -> GT:
                             for col, (href, tip) in links.items()})
 
 
+def _text(value) -> str:
+    """Unwrap md() and html(), whose str() is a repr. Their markdown is what we want anyway."""
+    return str(getattr(value, "text", value))
+
+
 def _label(gt: GT, col: str) -> str:
-    return str(next(c.column_label for c in gt._boxhead if c.var == col))
+    return _text(next(c.column_label for c in gt._boxhead if c.var == col))
 
 
 def _at(frame, col: str, i: int):
@@ -97,7 +102,7 @@ def to_markdown(gt: GT) -> str:
     notes = [(f.colname, f.footnotes[0]) for f in gt._footnotes if f.colname]
     fn_no = {col: i + 1 for i, (col, _) in enumerate(notes)}
 
-    headers = [str(gt._stubhead or stub)] if stub else []
+    headers = [_text(gt._stubhead or stub)] if stub else []
     defs = []
     for col in cols:
         h = _label(gt, col)
@@ -130,14 +135,14 @@ def to_markdown(gt: GT) -> str:
     align = ["left"] * off + ["right" if n else "left" for n in numeric]
     parts = []
     if gt._heading.title:
-        parts += [f"## {gt._heading.title}", ""]
+        parts += [f"### Table: {_text(gt._heading.title)}", ""]  # labelled like a paper, and deep enough not to outrank the page
     if gt._heading.subtitle:
-        parts += [f"*{gt._heading.subtitle}*", ""]
+        parts += [f"*{_text(gt._heading.subtitle)}*", ""]
     parts += [tabulate(rows, headers=headers, tablefmt="pipe", colalign=align, disable_numparse=True), ""]
     if defs:
         parts += ["\n".join(defs), ""]
     for note in gt._source_notes:
-        parts += [f"<sub>Table: {note}</sub>", ""]
+        parts += [f"<sub>{_text(note)}</sub>", ""]  # the heading already says "Table:"
     for col, text in notes:
         parts += [f"[^{fn_no[col]}]: {text}", ""]
     return "\n".join(parts)

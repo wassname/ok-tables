@@ -37,7 +37,7 @@ Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it agains
 
 <!-- generated: uv run examples/sp500.py -->
 
-### S&P 500
+### Table: S&P 500
 
 *2010-06-07 to 2010-06-14*
 
@@ -56,7 +56,7 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 
 <!-- generated: uv run examples/steering.py -->
 
-### Title
+### Table: Title
 
 *Subtitle*
 
@@ -75,7 +75,7 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 [coh]: scripts/score.py#L61 "gate: a row below 0.80 is dropped, not scored"
 [curve]: scripts/score.py#L88 "sel against dose, normalised per row, so it shows shape not level"
 
-<sub>Table:Caption</sub>
+<sub>Caption</sub>
 
 [^1]: Footnote.
 

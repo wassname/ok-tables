@@ -23,11 +23,11 @@ def gt_example() -> GT:
 
 def test_great_tables_example_renders_as_markdown():
     out = to_markdown(gt_example())
-    assert "## New York Air Quality Measurements" in out
+    assert "### Table: New York Air Quality Measurements" in out
     assert "*Daily measurements in New York City (May 1-10, 1973)*" in out
     assert "Time Month" in out and "Measurement Ozone" in out, "spanner becomes a prefix"
     assert "7.4" in out, "fmt_number ran, so markdown gets the formatted value"
-    assert "<sub>Table:" in out
+    assert "<sub>Data from the" in out, "source note is fine print, and the heading already says Table:"
 
 
 def test_html_and_markdown_show_the_same_numbers():
