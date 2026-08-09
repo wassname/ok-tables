@@ -15,7 +15,7 @@ df = pl.DataFrame({
 t = Table(
     df=df, stub="method",
     cols=[Col("sel", "sel", "up", 1, True, "judge", "score.py#L42", "on minus off"),
-          Col("off", "off", "down", 1, False, "judge", note="ignores sign"),
+          Col("off", "off", "down", 1, False, "judge", footnote="ignores sign"),
           Col("coh", "coh", "up", 2)],
     title="Does it work?", subtitle="One row per method.", source="sel = on - off.",
 )
@@ -54,7 +54,7 @@ def test_footnote_numbering():
 
 def test_spark_is_row_normalised_and_ascii_safe():
     s = spark([-2.0, 0.0, 5.0])
-    assert "\x1b" not in s, "sparklines wraps negatives in ANSI inverse video"
+    assert "\x1b" not in s, "no ANSI: we map the blocks ourselves"
     assert len(s) == 3
 
 

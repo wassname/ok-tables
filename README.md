@@ -41,8 +41,31 @@ to_html(t).write_raw_html("results.html")
 - Turns `tip` into a hover definition and `href` into a link to the code that computes the column,
   using a reference-style link. Inline links run past 100 characters and pad every row below.
 - Turns `note` into a numbered footnote on that column.
-- `spark(values)` normalises per row before rendering, because the sparklines library wraps
-  negatives in ANSI escapes and would write them into your file.
+- `spark(values)` gives you a sparkline column, normalised per row, so it shows shape and not
+  level. Say that in the tooltip or it lies.
+
+`to_markdown` needs 5 packages. Adding great-tables takes it to 23, which is why the HTML view is
+an extra: an agent regenerating `results.md` after a context reset should not need the HTML stack.
+
+## Names, against great-tables
+
+Mostly theirs, so what you know transfers.
+
+| ok-tables | great-tables |
+|---|---|
+| `Table.stub` | `GT(rowname_col=)`, and "stub" is their name for that part |
+| `Table.title`, `Table.subtitle` | `tab_header(title=, subtitle=)` |
+| `Table.source` | `tab_source_note()` |
+| `Col.header` | `cols_label()` |
+| `Col.spanner` | `tab_spanner()` |
+| `Col.footnote` | `tab_footnote()` |
+| `Col.direction` | no equivalent, see below |
+| `Col.tip`, `Col.href` | no equivalent |
+
+`direction` is ours, and it is the field that pays for itself three times: it picks the header
+arrow, it picks which end of the column gets the bold, and it says which way is better when you
+sort. great-tables has no such idea, because there you write the bold as a `tab_style` predicate
+per column, which is the thing that goes stale when the numbers move.
 
 ## What it will not do
 
