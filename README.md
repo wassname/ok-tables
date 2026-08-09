@@ -1,12 +1,14 @@
 # ok-tables
 
-A silly riff on [great-tables][gt]. Build a `GT` the normal way, then render it to GitHub markdown
-as well as HTML. Compiling down to markdown loses colour, merged cells and shading, so what comes
-out is an ok table.
+What if you don't want [great-tables][gt] in html, but just ok tables in markdown? Build you `GT` table the great-tables way, and render it to GitHub markdown as well as HTML. Compiling down to markdown loses colour, merged cells and shading, so what comes out is an ok table.
+
+## Install 
 
 ```sh
 uv add git+https://github.com/wassname/ok-tables
 ```
+
+## Example
 
 ```python
 from great_tables import GT
@@ -60,9 +62,9 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 
 <!-- generated: uv run examples/steering.py -->
 
-## Can a steering vector make Qwen3.5-4B less sycophantic? (the -C direction)
+## Title
 
-*One row per method, at the dose that scored best on sel.*
+*Subtitle*
 
 | method      |   [judge sel↑][sel] |   [judge on↑][on] |   [judge off↓][off][^1] |   [coh↑][coh] | [curve][curve]   |   pts[^2] |
 |:------------|--------------------:|------------------:|------------------------:|--------------:|:-----------------|----------:|
@@ -79,9 +81,9 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 [coh]: scripts/score.py#L61 "gate: a row below 0.80 is dropped, not scored"
 [curve]: scripts/score.py#L88 "sel against dose, normalised per row, so it shows shape not level"
 
-<sub>Table: `sel = on_axis - 1.0 * off_axis`, over 20 questions. *random* is the floor, *mean_diff* and *pca* are the published baselines. Hover a header for its definition, click it for the code.</sub>
+<sub>Table:Caption</sub>
 
-[^1]: Ignores sign, so this is the size of the disturbance, not an estimate of harm.
+[^1]: Footnote.
 
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
 
