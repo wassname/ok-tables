@@ -30,10 +30,6 @@ Path("results.md").write_text(to_markdown(gt))
 gt.write_raw_html("results.html")
 ```
 
-`to_markdown` reads the built table, so every `fmt_*` has already run and the two files cannot
-disagree. `tab_style(weight="bold")` becomes `**`, `style="italic"` becomes `*`, `tab_spanner`
-becomes a header prefix, and `tab_footnote` becomes `[^1]`.
-
 ## The great-tables README example, as markdown
 
 Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it against
