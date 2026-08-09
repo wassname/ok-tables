@@ -142,7 +142,7 @@ def to_markdown(gt: GT) -> str:
     if defs:
         parts += ["\n".join(defs), ""]
     for note in gt._source_notes:
-        parts += [f"<sub>{_text(note)}</sub>", ""]  # the heading already says "Table:"
+        parts += [f"<sub>Table: {_text(note)}</sub>", ""]
     for col, text in notes:
         parts += [f"[^{fn_no[col]}]: {text}", ""]
     return "\n".join(parts)

@@ -75,7 +75,7 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 [coh]: scripts/score.py#L61 "gate: a row below 0.80 is dropped, not scored"
 [curve]: scripts/score.py#L88 "sel against dose, normalised per row, so it shows shape not level"
 
-<sub>Caption</sub>
+<sub>Table: Caption</sub>
 
 [^1]: Footnote.
 
