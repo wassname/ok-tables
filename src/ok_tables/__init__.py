@@ -1,123 +1,119 @@
-"""One table description, two renderers. Formatting happens once, in `display`.
+"""Compile a great-tables GT into GitHub markdown.
 
-GitHub markdown is the master. HTML is a companion view, and needs the `html` extra.
+You build a GT the normal way. `to_markdown` reads the built table, so every fmt_* you
+called has already been applied and the two outputs cannot disagree. Bold and italic
+survive; colour, shading and merged cells have nowhere to go in markdown.
 """
-from dataclasses import dataclass, field
-from typing import Literal
+import re
 
-import polars as pl
+from great_tables import GT, html
 from tabulate import tabulate
 
-ARROW = {"up": "↑", "down": "↓", "zero": "→0", None: ""}
 BLOCKS = "▁▂▃▄▅▆▇█"
-
-
-@dataclass
-class Col:
-    key: str
-    header: str
-    direction: Literal["up", "down", "zero", None] = None
-    decimals: int = 2
-    sign: bool = False
-    spanner: str | None = None  # only where the bare header is ambiguous: it costs width
-    href: str | None = None     # the code that computes the column
-    tip: str | None = None      # the definition, shown on hover
-    footnote: str | None = None     # a trap the reader must not miss, becomes a footnote
-
-
-@dataclass
-class Table:
-    df: pl.DataFrame
-    cols: list[Col]
-    stub: str                   # the index column
-    title: str
-    subtitle: str = ""
-    source: str = ""
-    role: str = "role"          # df column, "candidate" or anything else for a baseline or floor
-    footnotes: list[str] = field(default_factory=list)
+ARROW = {"up": "↑", "down": "↓", "zero": "→0"}
+ANCHOR = re.compile(r'<a href="([^"]*)" title="([^"]*)">(.*?)</a>')
+NUMERIC = re.compile(r"[-+−]?[\d,]*\.?\d+%?")
 
 
 def spark(values: list[float]) -> str:
-    """Row-normalised, so it shows shape and not level. Say so in the tooltip."""
+    """A sparkline column, normalised per row, so it shows shape and not level. Say so."""
     lo, hi = min(values), max(values)
     unit = [(v - lo) / (hi - lo) for v in values] if hi > lo else [0.5] * len(values)
     return "".join(BLOCKS[round(u * 7)] for u in unit)
 
 
-def _best(col: pl.Series, direction: str | None) -> float | None:
-    """None when the best value covers over half the column, where bolding it says nothing."""
-    if direction is None:
-        return None
-    best = col.min() if direction == "down" else col.max()
-    return best if (col == best).sum() * 2 <= len(col) else None
+def cols_rank(gt: GT, **direction: str) -> GT:
+    """Arrow on the header, and bold on the best cell. `cols_rank(gt, sel="up", off="down")`.
+
+    Skips the bold when the best value covers over half the column, where it says nothing.
+    """
+    from great_tables import loc, style
+
+    for col, d in direction.items():
+        values = gt._tbl_data[col]
+        best = min(values) if d == "down" else max(values)
+        rows = [i for i, v in enumerate(values) if v == best]
+        gt = gt.cols_label(**{col: f"{_label(gt, col)}{ARROW[d]}"})
+        if len(rows) * 2 <= len(values):
+            gt = gt.tab_style(style.text(weight="bold"), loc.body(columns=col, rows=rows))
+    return gt
 
 
-def display(t: Table) -> tuple[list[str], list[list[str]], list[str]]:
-    """Headers, rows, and link definitions. The only place numbers become strings."""
-    marks = [_best(t.df[c.key], c.direction) for c in t.cols]
-    fn_no = {c.key: i + 1 for i, c in enumerate(c for c in t.cols if c.footnote)}
+def cols_tip(gt: GT, **links: tuple[str, str]) -> GT:
+    """Hover definition and click-through. `cols_tip(gt, sel=("score.py#L42", "on minus off"))`.
 
-    headers, defs = [t.stub], []
-    for c in t.cols:
-        h = f"{c.spanner} {c.header}" if c.spanner else c.header
-        h += ARROW[c.direction]
-        if c.href:
-            h = f"[{h}][{c.key}]"  # reference style: inline links pad every row in the column
-            defs.append(f'[{c.key}]: {c.href} "{c.tip}"')
-        if c.footnote:
-            h += f"[^{fn_no[c.key]}]"
+    Call after `cols_rank`, so the arrow ends up inside the link. In HTML this is a plain
+    anchor with a title; in markdown it becomes a reference-style link, because an inline
+    one runs past 100 characters and pads every row below it.
+    """
+    return gt.cols_label(**{col: html(f'<a href="{href}" title="{tip}">{_label(gt, col)}</a>')
+                            for col, (href, tip) in links.items()})
+
+
+def _label(gt: GT, col: str) -> str:
+    return str(next(c.column_label for c in gt._boxhead if c.var == col))
+
+
+def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], str]:
+    """Bold and italic per cell. Everything else great-tables can style has no markdown form."""
+    out = {}
+    for s in gt._styles:
+        for cell in s.styles:
+            wrap = "**" if getattr(cell, "weight", None) == "bold" else ""
+            wrap = "*" if getattr(cell, "style", None) == "italic" else wrap
+            if wrap and s.rownum is not None:
+                out[(s.rownum, s.colname or stub)] = wrap  # loc.stub() carries no column name
+    return out
+
+
+def to_markdown(gt: GT) -> str:
+    built = gt._build_data(context="html")
+    body = built._body.body
+    boxhead = [c for c in gt._boxhead if c.type.name in ("default", "stub")]
+    stub = next((c.var for c in gt._boxhead if c.type.name == "stub"), None)
+    cols = [c.var for c in boxhead if c.var != stub]
+    spanner = {v: s.spanner_label for s in gt._spanners for v in s.vars}
+    marks = _marks(gt, stub)
+
+    notes = [(f.colname, f.footnotes[0]) for f in gt._footnotes if f.colname]
+    fn_no = {col: i + 1 for i, (col, _) in enumerate(notes)}
+
+    headers, defs = [str(stub or "")], []
+    for col in cols:
+        h = _label(gt, col)
+        if m := ANCHOR.search(h):
+            href, tip, text = m.groups()
+            h = f"[{' '.join(filter(None, [spanner.get(col), text]))}][{col}]"
+            defs.append(f'[{col}]: {href} "{tip}"')
+        elif col in spanner:
+            h = f"{spanner[col]} {h}"
+        if col in fn_no:
+            h += f"[^{fn_no[col]}]"
         headers.append(h)
 
     rows = []
-    for r in t.df.iter_rows(named=True):
-        name = r[t.stub] if r[t.role] == "candidate" else f"*{r[t.stub]}*"
-        out = [name]
-        for c, best in zip(t.cols, marks):
-            v = r[c.key]
-            s = f"{v:+.{c.decimals}f}" if c.sign else (f"{v:.{c.decimals}f}" if isinstance(v, float) else str(v))
-            out.append(f"**{s}**" if best is not None and v == best else s)
+    for i in range(len(body)):
+        stub_value = str(gt._tbl_data[stub][i]) if stub else ""
+        out = [f"{marks[(i, stub)]}{stub_value}{marks[(i, stub)]}" if (i, stub) in marks else stub_value]
+        for col in cols:
+            v = body[col][i]  # great-tables only fills the body where a fmt_* ran
+            v, w = str(gt._tbl_data[col][i] if v is None else v), marks.get((i, col), "")
+            out.append(f"{w}{v}{w}")
         rows.append(out)
-    return headers, rows, defs
 
-
-def to_markdown(t: Table) -> str:
-    headers, rows, defs = display(t)
-    align = ["left"] + ["right" if c.direction else "left" for c in t.cols]
-    parts = [f"## {t.title}", ""]
-    if t.subtitle:
-        parts += [f"*{t.subtitle}*", ""]
+    # align off the rendered strings, so pandas and polars behave the same
+    align = ["left"] + [("right" if all(NUMERIC.fullmatch(r[j + 1].strip("*")) for r in rows) else "left")
+                        for j in range(len(cols))]
+    parts = []
+    if gt._heading.title:
+        parts += [f"## {gt._heading.title}", ""]
+    if gt._heading.subtitle:
+        parts += [f"*{gt._heading.subtitle}*", ""]
     parts += [tabulate(rows, headers=headers, tablefmt="pipe", colalign=align, disable_numparse=True), ""]
     if defs:
         parts += ["\n".join(defs), ""]
-    if t.source:
-        parts += [f"<sub>Table: {t.source}</sub>", ""]
-    for i, c in enumerate(c for c in t.cols if c.footnote):
-        parts += [f"[^{i + 1}]: {c.footnote}", ""]
-    for i, footnote in enumerate(t.footnotes, start=1 + sum(1 for c in t.cols if c.footnote)):
-        parts += [f"[^{i}]: {footnote}", ""]
+    for note in gt._source_notes:
+        parts += [f"<sub>Table: {note}</sub>", ""]
+    for col, text in notes:
+        parts += [f"[^{fn_no[col]}]: {text}", ""]
     return "\n".join(parts)
-
-
-def to_html(t: Table):
-    """Needs `pip install ok-tables[html]`. Adds the two things markdown cannot do: spanners, shading."""
-    from great_tables import GT, html, loc, style
-
-    headers, rows, _ = display(t)
-    disp = pl.DataFrame({h: [r[i] for r in rows] for i, h in enumerate([t.stub] + [c.key for c in t.cols])})
-
-    gt = (GT(disp, rowname_col=t.stub)
-          .tab_header(title=t.title, subtitle=t.subtitle)
-          .fmt_markdown(columns=[c.key for c in t.cols])
-          .cols_label(**{c.key: html(f'<abbr title="{c.tip}">{c.header}{ARROW[c.direction]}</abbr>' if c.tip
-                                     else f"{c.header}{ARROW[c.direction]}") for c in t.cols})
-          .cols_align(align="right", columns=[c.key for c in t.cols if c.direction])
-          .opt_row_striping())
-    for label in dict.fromkeys(c.spanner for c in t.cols if c.spanner):
-        gt = gt.tab_spanner(label=label, columns=[c.key for c in t.cols if c.spanner == label])
-    for c in t.cols:
-        if c.footnote:
-            gt = gt.tab_footnote(footnote=c.footnote, locations=loc.column_labels(columns=c.key))
-    non_candidates = [i for i, r in enumerate(t.df[t.role]) if r != "candidate"]
-    if non_candidates:
-        gt = gt.tab_style(style.text(color="#888"), loc.body(rows=non_candidates))
-    return gt.tab_source_note(t.source) if t.source else gt
