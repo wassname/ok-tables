@@ -2,7 +2,7 @@
 
 What if you don't want [great-tables][gt] in html, but just ok tables in markdown? 
 
-Build you `GT` table the great-tables way, then render it to GitHub markdown as well as HTML. Compiling down to markdown loses colour, merged cells and shading, so what comes out is an **ok table**.
+Build your `GT` table the great-tables way, then render it to merely ok GitHub markdown (as well as html). Reducing it down to markdown loses some features like colour, merged cells and shading, so what comes out is a **ok table**, in simple and portable markdown.
 
 ## Install 
 
