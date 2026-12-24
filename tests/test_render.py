@@ -4,7 +4,7 @@ import pytest
 from great_tables import GT, loc, md, style
 from great_tables.data import airquality, islands
 
-from ok_tables import bar, cols_rank, cols_tip, spark, to_markdown
+from ok_tables import bar, cols_rank, cols_tip, spark, subrow, to_markdown, whisker
 
 
 def gt_example() -> GT:
@@ -84,14 +84,15 @@ def test_no_stub_and_a_pandas_frame():
     assert out.count("|") > 0
 
 
-@pytest.mark.parametrize("module", ["examples.sp500", "examples.steering"])
+@pytest.mark.parametrize("module", ["examples.sp500", "examples.steering", "examples.dashboard"])
 def test_readme_examples_are_current(module):
-    """Both README tables are generated, so they must match what the examples print now."""
+    """README tables are generated, so they must match what the examples print now."""
     from importlib import import_module
     from pathlib import Path
 
+    mod = import_module(module)
     readme = (Path(__file__).parents[1] / "README.md").read_text()
-    assert to_markdown(import_module(module).table()).strip() in readme
+    assert to_markdown(mod.table(), **getattr(mod, "MD_KWARGS", {})).strip() in readme
 
 
 def test_row_groups_become_a_label_row():
@@ -144,3 +145,38 @@ def test_merged_columns_survive_and_a_spanner_repeats_its_label():
     assert "1.5 ± 0.1" in out and "1.0–2.0" in out
     assert "fit v" in out and "fit lo" in out
     assert "| e " not in out and "| hi " not in out, "merged sources are hidden"
+
+
+def test_cols_rank_zero_and_exclude_rows():
+    df = pl.DataFrame({"m": ["a", "b", "null"], "off": [0.6, 0.7, 0.0], "drift": [0.50, 0.01, -0.40]})
+    out = to_markdown(cols_rank(GT(df, rowname_col="m"), exclude_rows=[2], off="down", drift="zero"))
+    assert "drift→0" in out
+    assert "**0.01**" in out and "**0.5**" not in out, "zero picks closest to 0, not max"
+    assert "**0.6**" in out and "**0.0**" not in out, "excluded baseline does not steal bold on down"
+
+
+def test_muted_color_becomes_sub_and_keeps_right_alignment():
+    df = pl.DataFrame({"m": ["a", "b"], "score": [0.81, 0.64], "se": [0.04, 0.05]})
+    gt = (GT(df, rowname_col="m")
+          .fmt_number(["score", "se"], decimals=2)
+          .tab_style(style.text(color="#666"), loc.body(columns="se")))
+    out = to_markdown(gt)
+    assert "<sub>0.04</sub>" in out and "<sub>0.05</sub>" in out
+    sep = out.splitlines()[1]
+    assert sep.endswith(":|"), "sub-wrapped numbers still right-align"
+
+
+def test_group_style_blank_and_subrow():
+    df = pl.DataFrame({"grp": ["cand", "cand", "base"], "m": ["a", subrow("+ L2"), "rand"], "v": [1.0, 0.9, 0.1]})
+    out = to_markdown(GT(df, rowname_col="m", groupname_col="grp"), group_style="blank")
+    assert "&nbsp;&nbsp;↳ + L2" in out
+    assert "**cand**" not in out and "**base**" not in out
+    assert any(line.replace("|", "").strip() == "" for line in out.splitlines())
+
+
+def test_whisker_shared_scale_and_zero_line():
+    w_hi = whisker(0.82, 0.74, 0.90, domain=(-0.1, 1.0), width=19)
+    w_zero = whisker(0.08, -0.04, 0.20, domain=(-0.1, 1.0), width=19)
+    assert w_hi.startswith("`") and w_hi.endswith("`") and len(w_hi) == 21
+    assert "┆" in w_hi and "●" in w_hi and "├" in w_hi and "┤" in w_hi
+    assert w_hi.index("●") > w_zero.index("●")

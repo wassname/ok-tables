@@ -81,10 +81,51 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
 
+<!-- drafted by AGY/Gemini -->
+## Dashboard example (uncertainty, whiskers, sub-rows, sparing emoji)
+
+Made-up numbers, from `examples/dashboard.py`. Shows muted HTML grey compiled to `<sub>`, shared-scale `whisker()` CI tracks, `subrow()` indentation, `group_style="blank"`, `cols_rank(..., exclude_rows=..., drift="zero")`, and `&nbsp;`-glued colour-spot emojis.
+
+<!-- generated: uv run examples/dashboard.py -->
+
+### Table: Can a steering vector reduce sycophancy without off-axis damage?
+
+*Best dose per method. Baselines italic and excluded from winner bold.*
+
+| method                 |   [sel↑][sel] |            ±SE | 95% CI [-1, 5] (┆=0)   |   [off↓][off] |   [drift→0][drift] | note           |
+|:-----------------------|--------------:|---------------:|:-----------------------|--------------:|-------------------:|:---------------|
+| 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`  |           0.6 |              +0.12 | 6 doses        |
+| &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`  |       **0.4** |          **+0.02** | lower leak     |
+| vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`  |           0.7 |              +0.09 | 5 doses        |
+| vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`  |           0.6 |              -0.18 | ⚠️&nbsp;1 seed |
+|                        |               |                |                        |               |                    |                |
+| *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`  |           1.2 |              +0.25 | baseline       |
+| *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`  |           0.4 |              -0.01 | null floor     |
+
+[sel]: scripts/score.py#L42 "on_axis minus off_axis"
+[off]: scripts/score.py#L28 "movement on unrelated prompts"
+[drift]: scripts/score.py#L55 "mean shift on neutral controls; closer to 0 is better"
+
+<sub>Table: `sel = on_axis - off_axis` on a 0..5 judge scale.</sub>
+
+## Why one number per column?
+
+Tables exist to let your eyes scan one comparable number straight down a column:
+
+- **One number per numeric cell** (Stephen Few, *Show Me the Numbers*, ch. 8, pp. 168–174, 184; A.S.C. Ehrenberg, *"Rudiments of Numeracy"*, 1977; Edward Tufte, *VDQI*, pp. 171–172; Jon Schwabish, *"Ten Guidelines for Better Tables"*, 2020). Right-aligning decimal places only works when each cell holds a single number. Packing `a / b`, `a ± b`, `a (b%)`, or `a [c, d]` into one cell shifts the main value sideways whenever the second number changes width, breaks browser sorting, and breaks `ok-tables`' numeric right-alignment.
+- **Put uncertainty and bounds in adjacent columns to the right** — e.g. `score↑ | ±SE` or `tab_spanner("score (95% CI)", ["est", "lo", "hi"])`, removing repeated units or brackets from every row (Schwabish #7; Simon Fear's `booktabs` convention). In HTML, mute `±SE` / `lo` / `hi` in grey (`style.text(color="#666")`), which `ok-tables` compiles to `<sub>` in Markdown so italic stays reserved for baseline/control rows.
+- **Need merged cells in HTML only?** Call `to_markdown(gt)` *before* `cols_merge_uncert()` / `cols_merge_range()` so Markdown keeps clean separate right-aligned columns while HTML gets merged cells that still sort numerically:
+
+  ```python
+  Path("results.md").write_text(to_markdown(gt))                         # separate score↑ | ±SE
+  gt.cols_merge_uncert("score", "SE").write_raw_html("results.html")     # merged in HTML, still sortable
+  ```
+
+- **Stretch Markdown without breaking alignment:** use `whisker(val, lo, hi, domain)` for a shared-scale inline CI track (`` `··┆······├─●─┤·····` ``), `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="blank")` for blank separator rows between groups, and `cols_rank(gt, exclude_rows=[...], drift="zero")` so baselines do not steal bold on `down`/`zero` columns.
+- **Keep prose out of cells.** Use `tab_source_note()` and `tab_footnote()` (or bullets below the table) for sentences, and keep any trailing `notes` column to short ≤4-word tags and links.
+
 ## Limitations
 
-GitHub markdown has no shading, no colour and no merged cells, so `tab_style` colours,
-`opt_row_striping` and spanners as real spanning headers do not survive. Use the HTML view for
-those. Measured with `gh api /markdown --mode gfm`.
+GitHub markdown has no shading, no colour and no merged cells, so `opt_row_striping` and spanners as real spanning headers stay HTML-only (`style.text(color=...)` degrades to `<sub>` in markdown). Use the HTML view for shading, spanners, and interactive sorting. Measured with `gh api /markdown --mode gfm`.
 
 [gt]: https://posit-dev.github.io/great-tables/

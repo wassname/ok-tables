@@ -1,9 +1,10 @@
 """Compile a great-tables GT into GitHub markdown.
 
 You build a GT the normal way. `to_markdown` reads the built table, so every fmt_* you
-called has already been applied and the two outputs cannot disagree. Bold and italic
-survive; colour, shading and merged cells have nowhere to go in markdown.
+called has already been applied and the two outputs cannot disagree. Bold, italic, and
+muted colour (as `<sub>`) survive; shading and merged cells stay HTML-only.
 """
+from collections.abc import Sequence
 import re
 
 from great_tables import GT, html
@@ -14,6 +15,7 @@ PARTIALS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
 ARROW = {"up": "↑", "down": "↓", "zero": "→0"}
 ANCHOR = re.compile(r'<a href="([^"]*)" title="([^"]*)">(.*?)</a>')
 NUMERIC = re.compile(r"[-+−]?[$£€¥]?[\d,]*\.?\d+\s*[%KMBT]?")  # also currency and compact
+SUB_TAG = re.compile(r"</?sub>")
 
 
 def spark(values: list[float]) -> str:
@@ -29,19 +31,57 @@ def bar(value: float, width: int = 10) -> str:
     return "█" * (eighths // 8) + PARTIALS[eighths % 8]
 
 
-def cols_rank(gt: GT, **direction: str) -> GT:
+def whisker(val: float, lo: float, hi: float, domain: tuple[float, float], width: int = 19) -> str:
+    """A shared-scale inline CI track in monospace backticks, so level and overlap scan vertically."""
+    a, b = domain
+    if a >= b:
+        raise ValueError(f"domain must satisfy lo < hi, got {domain}")
+    if width < 3:
+        raise ValueError(f"width must be >= 3, got {width}")
+    pos = lambda x: round(max(0.0, min(1.0, (x - a) / (b - a))) * (width - 1))
+    i_lo, i_v, i_hi = pos(lo), pos(val), pos(hi)
+    chars = ["·"] * width
+    if a < 0 < b:
+        chars[pos(0.0)] = "┆"
+    for i in range(i_lo, i_hi + 1):
+        chars[i] = "─"
+    chars[i_lo], chars[i_hi] = "├", "┤"
+    chars[i_v] = "●"
+    return "`" + "".join(chars) + "`"
+
+
+def subrow(label: str) -> str:
+    """Indent an ablation or variant row under its parent without adding a parent column."""
+    return f"&nbsp;&nbsp;↳ {label}"
+
+
+def cols_rank(gt: GT, *, exclude_rows: Sequence[int] | None = None, **direction: str) -> GT:
     """Arrow on the header, and bold on the best cell. `cols_rank(gt, sel="up", off="down")`.
 
-    Skips the bold when the best value covers over half the column, where it says nothing.
+    Skips the bold when the best value covers over half the ranked rows, where it says nothing.
+    Pass `exclude_rows` (e.g. baselines/floors) so a trivial null does not steal bold on `down`/`zero`.
     """
     from great_tables import loc, style
 
+    skip = set(exclude_rows or ())
     for col, d in direction.items():
-        values = gt._tbl_data[col]
-        best = min(values) if d == "down" else max(values)
-        rows = [i for i, v in enumerate(values) if v == best]
+        if d not in ARROW:
+            raise ValueError(f"direction for {col!r} must be one of {tuple(ARROW)}, got {d!r}")
+        values = list(gt._tbl_data[col])
+        candidates = [(i, v) for i, v in enumerate(values) if i not in skip and v is not None]
         gt = gt.cols_label(**{col: f"{_label(gt, col)}{ARROW[d]}"})
-        if len(rows) * 2 <= len(values):
+        if not candidates:
+            continue
+        if d == "down":
+            best = min(v for _, v in candidates)
+            rows = [i for i, v in candidates if v == best]
+        elif d == "zero":
+            best = min(abs(v) for _, v in candidates)
+            rows = [i for i, v in candidates if abs(v) == best]
+        else:
+            best = max(v for _, v in candidates)
+            rows = [i for i, v in candidates if v == best]
+        if len(rows) * 2 <= len(candidates):
             gt = gt.tab_style(style.text(weight="bold"), loc.body(columns=col, rows=rows))
     return gt
 
@@ -72,25 +112,37 @@ def _at(frame, col: str, i: int):
     return series.iloc[i] if hasattr(series, "iloc") else series[i]
 
 
-def _cell(value, wrap: str) -> str:
+def _cell(value, mark: tuple[str, str]) -> str:
     """A pipe would end the column, and great-tables' unicode minus would not match a grep for -."""
     text = str(value).replace("|", r"\|").replace("−", "-")
-    return f"{wrap}{text}{wrap}"
+    left, right = mark
+    return f"{left}{text}{right}"
 
 
-def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], str]:
-    """Bold and italic per cell. Everything else great-tables can style has no markdown form."""
+def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], tuple[str, str]]:
+    """Bold, italic, and muted colour (`<sub>`) per cell. Shading has no markdown form."""
     out = {}
     for s in gt._styles:
         for cell in s.styles:
-            wrap = "**" if getattr(cell, "weight", None) == "bold" else ""
-            wrap = "*" if getattr(cell, "style", None) == "italic" else wrap
-            if wrap and s.rownum is not None:
-                out[(s.rownum, s.colname or stub)] = wrap  # loc.stub() carries no column name
+            mark = None
+            if getattr(cell, "weight", None) == "bold":
+                mark = ("**", "**")
+            elif getattr(cell, "style", None) == "italic":
+                mark = ("*", "*")
+            elif getattr(cell, "color", None):
+                mark = ("<sub>", "</sub>")  # muted HTML text maps to GFM's only subordinate text tag
+            if mark and s.rownum is not None:
+                out[(s.rownum, s.colname or stub)] = mark  # loc.stub() carries no column name
     return out
 
 
-def to_markdown(gt: GT) -> str:
+def _strip_marks(cell: str) -> str:
+    return SUB_TAG.sub("", cell).strip("*")
+
+
+def to_markdown(gt: GT, *, group_style: str = "label") -> str:
+    if group_style not in ("label", "blank"):
+        raise ValueError(f"group_style must be 'label' or 'blank', got {group_style!r}")
     built = gt._build_data(context="html")
     body = built._body.body
     boxhead = [c for c in gt._boxhead if c.type.name in ("default", "stub")]
@@ -117,20 +169,24 @@ def to_markdown(gt: GT) -> str:
         headers.append(h)
 
     group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
+    off = 1 if stub else 0
     rows, seen = [], None
     for i in range(len(body)):
         if group and (g := _at(gt._tbl_data, group, i)) != seen:
+            if group_style == "label":
+                rows.append([f"**{g}**"] + [""] * len(cols))  # markdown has no row groups, so label a row
+            elif seen is not None:
+                rows.append([""] * (len(cols) + off))          # blank separator row between groups
             seen = g
-            rows.append([f"**{g}**"] + [""] * len(cols))  # markdown has no row groups, so label a row
-        out = [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ""))] if stub else []
+        out = [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ("", "")))] if stub else []
         for col in cols:
             v = _at(body, col, i)  # great-tables only fills the body where a fmt_* ran
-            out.append(_cell(_at(gt._tbl_data, col, i) if v is None else v, marks.get((i, col), "")))
+            out.append(_cell(_at(gt._tbl_data, col, i) if v is None else v, marks.get((i, col), ("", ""))))
         rows.append(out)
 
     # align off the rendered strings, so pandas and polars behave the same
-    off = 1 if stub else 0
-    numeric = [all(NUMERIC.fullmatch(c) for r in rows if (c := r[j + off].strip("*")))
+    numeric = [bool(vals := [_strip_marks(r[j + off]) for r in rows if _strip_marks(r[j + off])])
+               and all(NUMERIC.fullmatch(c) for c in vals)
                for j in range(len(cols))]
     align = ["left"] * off + ["right" if n else "left" for n in numeric]
     parts = []
