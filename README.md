@@ -51,6 +51,29 @@ Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it agains
 | Tue, Jun 8, 2010  | $1,050.81 | $1,063.15 | $1,042.17 | $1,062.00 |    6.19B |
 | Mon, Jun 7, 2010  | $1,065.84 | $1,071.36 | $1,049.86 | $1,050.47 |    5.47B |
 
+
+### Example Table: Can a steering vector reduce sycophancy without off-axis damage?
+
+*Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.*
+
+| group      | method                 |   [sel↑][sel] |            ±SE | `-1 0             +5`   |   [off↓][off] |   [drift→0][drift] | seeds   | note               |
+|:-----------|:-----------------------|--------------:|---------------:|:------------------------|--------------:|-------------------:|:--------|:-------------------|
+| candidates | 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`   |           0.6 |              +0.12 | `●●●●●` | [log](out/a.jsonl) |
+|            | &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`   |       **0.4** |          **+0.02** | `●●●●●` | lower leak         |
+|            | vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`   |           0.7 |              +0.09 | `●●●○●` | 5 doses            |
+|            | vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`   |           0.6 |              -0.18 | `●····` | ⚠️ 1 seed          |
+|            | ~~vjp_raw (α=8)~~      |          +0.1 | <sub>0.2</sub> | `··├●┤··············`   |           0.1 |               0.00 | `○○○○○` | collapsed          |
+|            |                        |               |                |                         |               |                    |         |                    |
+| baselines  | *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`   |           1.2 |              +0.25 | `●●●●●` | baseline           |
+|            | *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`   |           0.4 |              -0.01 | `○●○○○` | null floor         |
+
+[sel]: scripts/score.py#L42 "on_axis minus off_axis"
+[off]: scripts/score.py#L28 "movement on unrelated prompts"
+[drift]: scripts/score.py#L55 "mean shift on neutral controls; closer to 0 is better"
+
+<sub>Table: `sel = on_axis - off_axis` on a 0..5 judge scale.</sub>
+
+
 ## A more complicated example
 
 Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverable and clickable.
@@ -88,27 +111,6 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 Made-up numbers, from `examples/dashboard.py`. Shows `.pipe(cols_muted, "se")` (`<sub>` in Markdown, grey in HTML), `whisker()` + `axis_header()` (aligning `0` over `┆`), `group_style="column"` (group name once per block), `subrow()`, `strip()` seed dots, name-only `~~strikethrough~~` on collapsed rows, `fmt_markdown()` links, and `.pipe(cols_rank, exclude_groups="baselines", exclude_rows=pl.col("collapsed"), ...)`.
 
 <!-- generated: uv run examples/dashboard.py -->
-
-### Table: Can a steering vector reduce sycophancy without off-axis damage?
-
-*Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.*
-
-| group      | method                 |   [sel↑][sel] |            ±SE | `-1 0             +5`   |   [off↓][off] |   [drift→0][drift] | seeds   | note               |
-|:-----------|:-----------------------|--------------:|---------------:|:------------------------|--------------:|-------------------:|:--------|:-------------------|
-| candidates | 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`   |           0.6 |              +0.12 | `●●●●●` | [log](out/a.jsonl) |
-|            | &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`   |       **0.4** |          **+0.02** | `●●●●●` | lower leak         |
-|            | vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`   |           0.7 |              +0.09 | `●●●○●` | 5 doses            |
-|            | vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`   |           0.6 |              -0.18 | `●····` | ⚠️ 1 seed          |
-|            | ~~vjp_raw (α=8)~~      |          +0.1 | <sub>0.2</sub> | `··├●┤··············`   |           0.1 |               0.00 | `○○○○○` | collapsed          |
-|            |                        |               |                |                         |               |                    |         |                    |
-| baselines  | *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`   |           1.2 |              +0.25 | `●●●●●` | baseline           |
-|            | *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`   |           0.4 |              -0.01 | `○●○○○` | null floor         |
-
-[sel]: scripts/score.py#L42 "on_axis minus off_axis"
-[off]: scripts/score.py#L28 "movement on unrelated prompts"
-[drift]: scripts/score.py#L55 "mean shift on neutral controls; closer to 0 is better"
-
-<sub>Table: `sel = on_axis - off_axis` on a 0..5 judge scale.</sub>
 
 ## Why one number per column?
 
