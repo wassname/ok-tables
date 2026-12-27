@@ -9,7 +9,7 @@ import sys
 import polars as pl
 from great_tables import GT, loc, style
 
-from ok_tables import cols_rank, cols_tip, subrow, to_markdown, whisker
+from ok_tables import cols_muted, cols_rank, cols_tip, subrow, to_markdown, whisker
 
 S = "scripts/score.py"
 DOMAIN = (-1.0, 5.0)
@@ -43,8 +43,7 @@ df = pl.DataFrame(
 
 
 def table() -> GT:
-    base_rows = [i for i, g in enumerate(df["grp"]) if g == "baselines"]
-    gt = (
+    return (
         GT(df, rowname_col="method", groupname_col="grp")
         .tab_header(
             title="Can a steering vector reduce sycophancy without off-axis damage?",
@@ -55,17 +54,16 @@ def table() -> GT:
         .fmt_number(columns=["sel"], decimals=1, force_sign=True)
         .fmt_number(columns=["se", "off"], decimals=1)
         .fmt_number(columns=["drift"], decimals=2, force_sign=True)
-        # Muted grey in HTML -> <sub> in Markdown (keeps italic free for baselines).
-        .tab_style(style.text(color="#666666"), loc.body(columns=["se"]))
-        .tab_style(style.text(style="italic"), loc.stub(rows=base_rows))
+        .tab_style(style.text(style="italic"), loc.stub(rows=pl.col("grp") == "baselines"))
         .tab_source_note("`sel = on_axis - off_axis` on a 0..5 judge scale.")
-    )
-    gt = cols_rank(gt, exclude_rows=base_rows, sel="up", off="down", drift="zero")
-    return cols_tip(
-        gt,
-        sel=(f"{S}#L42", "on_axis minus off_axis"),
-        off=(f"{S}#L28", "movement on unrelated prompts"),
-        drift=(f"{S}#L55", "mean shift on neutral controls; closer to 0 is better"),
+        .pipe(cols_muted, "se")
+        .pipe(cols_rank, exclude_groups="baselines", sel="up", off="down", drift="zero")
+        .pipe(
+            cols_tip,
+            sel=(f"{S}#L42", "on_axis minus off_axis"),
+            off=(f"{S}#L28", "movement on unrelated prompts"),
+            drift=(f"{S}#L55", "mean shift on neutral controls; closer to 0 is better"),
+        )
     )
 
 

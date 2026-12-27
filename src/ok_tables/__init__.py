@@ -4,9 +4,11 @@ You build a GT the normal way. `to_markdown` reads the built table, so every fmt
 called has already been applied and the two outputs cannot disagree. Bold, italic, and
 muted colour (as `<sub>`) survive; shading and merged cells stay HTML-only.
 """
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+import math
 import re
 
+import polars as pl
 from great_tables import GT, html
 from tabulate import tabulate
 
@@ -55,22 +57,105 @@ def subrow(label: str) -> str:
     return f"&nbsp;&nbsp;↳ {label}"
 
 
-def cols_rank(gt: GT, *, exclude_rows: Sequence[int] | None = None, **direction: str) -> GT:
-    """Arrow on the header, and bold on the best cell. `cols_rank(gt, sel="up", off="down")`.
+def _is_missing(value) -> bool:
+    if value is None or type(value).__name__ == "NAType":
+        return True
+    try:
+        return math.isnan(value)
+    except TypeError:
+        return False
 
-    Skips the bold when the best value covers over half the ranked rows, where it says nothing.
-    Pass `exclude_rows` (e.g. baselines/floors) so a trivial null does not steal bold on `down`/`zero`.
+
+def _resolve_rows(gt: GT, selector) -> set[int]:
+    """Resolve row selectors matching great-tables: pl.Expr, indices, stub names, or callable."""
+    n = len(gt._tbl_data)
+    if selector is None or selector is False:
+        return set()
+    if selector is True:
+        return set(range(n))
+    if isinstance(selector, pl.Expr):
+        if not isinstance(gt._tbl_data, pl.DataFrame):
+            raise TypeError(f"Polars expression selector requires a Polars DataFrame, got {type(gt._tbl_data).__name__}")
+        return set(gt._tbl_data.with_row_index("__ok_row__").filter(selector)["__ok_row__"].to_list())
+    if callable(selector):
+        mask = list(selector(gt._tbl_data))
+        if len(mask) != n:
+            raise ValueError(f"Row selector callable returned {len(mask)} values for {n} rows")
+        return {i for i, keep in enumerate(mask) if bool(keep)}
+    if isinstance(selector, (int, str)):
+        items = [selector]
+    elif isinstance(selector, Sequence):
+        items = list(selector)
+    else:
+        raise TypeError(f"Unsupported row selector: {type(selector).__name__}")
+
+    stub = next((c.var for c in gt._boxhead if c.type.name == "stub"), None)
+    names = {x for x in items if isinstance(x, str)}
+    if names and stub is None:
+        raise ValueError("String row selectors require a GT built with rowname_col")
+    out: set[int] = set()
+    for x in items:
+        if isinstance(x, bool):
+            raise TypeError("Boolean values are not valid inside a row-selector sequence")
+        if isinstance(x, int):
+            idx = x if x >= 0 else n + x
+            if not 0 <= idx < n:
+                raise IndexError(f"Row index {x} out of range for {n} rows")
+            out.add(idx)
+        elif not isinstance(x, str):
+            raise TypeError(f"Unsupported element in row selector: {type(x).__name__}")
+    if names:
+        out |= {i for i in range(n) if _at(gt._tbl_data, stub, i) in names}
+    return out
+
+
+def cols_muted(gt: GT, columns: str | Sequence[str], *, color: str = "#666666") -> GT:
+    """Mute secondary columns (e.g. ±SE, bounds, n): grey in HTML, `<sub>` in Markdown.
+
+    Skips null/NaN cells automatically so missing placeholders (`—`) are never wrapped in `<sub>`.
     """
     from great_tables import loc, style
 
-    skip = set(exclude_rows or ())
+    cols = [columns] if isinstance(columns, str) else list(columns)
+    for col in cols:
+        rows = [i for i in range(len(gt._tbl_data)) if not _is_missing(_at(gt._tbl_data, col, i))]
+        if rows:
+            gt = gt.tab_style(style.text(color=color), loc.body(columns=col, rows=rows))
+    return gt
+
+
+def cols_rank(
+    gt: GT,
+    *,
+    exclude_rows: pl.Expr | Sequence[int | str] | Callable | int | str | bool | None = None,
+    exclude_groups: str | Sequence[str] | None = None,
+    bold: bool = True,
+    **direction: str,
+) -> GT:
+    """Arrow on the header, and bold on the best cell. Chain via `.pipe(cols_rank, sel="up", off="down")`.
+
+    Skips the bold when the best value covers over half the ranked rows, where it says nothing.
+    Pass `exclude_groups` (e.g. `"baselines"`) or `exclude_rows` (Polars expression, stub names,
+    indices, or callable) so baselines do not steal bold on `down`/`zero`. Set `bold=False` to
+    add direction arrows without bolding (e.g. across mixed baselines).
+    """
+    from great_tables import loc, style
+
+    skip = _resolve_rows(gt, exclude_rows)
+    if exclude_groups is not None:
+        group_col = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
+        if group_col is None:
+            raise ValueError("exclude_groups requires a GT built with groupname_col")
+        groups = {exclude_groups} if isinstance(exclude_groups, str) else set(exclude_groups)
+        skip |= {i for i in range(len(gt._tbl_data)) if _at(gt._tbl_data, group_col, i) in groups}
+
     for col, d in direction.items():
         if d not in ARROW:
             raise ValueError(f"direction for {col!r} must be one of {tuple(ARROW)}, got {d!r}")
         values = list(gt._tbl_data[col])
-        candidates = [(i, v) for i, v in enumerate(values) if i not in skip and v is not None]
+        candidates = [(i, v) for i, v in enumerate(values) if i not in skip and not _is_missing(v)]
         gt = gt.cols_label(**{col: f"{_label(gt, col)}{ARROW[d]}"})
-        if not candidates:
+        if not bold or not candidates:
             continue
         if d == "down":
             best = min(v for _, v in candidates)
@@ -169,8 +254,10 @@ def to_markdown(gt: GT, *, group_style: str = "label") -> str:
         headers.append(h)
 
     group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
+    col_align = {c.var: c.column_align for c in boxhead}
     off = 1 if stub else 0
     rows, seen = [], None
+    non_missing: list[list[str]] = [[] for _ in cols]
     for i in range(len(body)):
         if group and (g := _at(gt._tbl_data, group, i)) != seen:
             if group_style == "label":
@@ -179,16 +266,25 @@ def to_markdown(gt: GT, *, group_style: str = "label") -> str:
                 rows.append([""] * (len(cols) + off))          # blank separator row between groups
             seen = g
         out = [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ("", "")))] if stub else []
-        for col in cols:
-            v = _at(body, col, i)  # great-tables only fills the body where a fmt_* ran
-            out.append(_cell(_at(gt._tbl_data, col, i) if v is None else v, marks.get((i, col), ("", ""))))
+        for j, col in enumerate(cols):
+            raw_v = _at(gt._tbl_data, col, i)
+            missing = _is_missing(raw_v)
+            v = _at(body, col, i)  # great-tables leaves unformatted cells as None (Polars) or pd.NA (Pandas)
+            mark = marks.get((i, col), ("", ""))
+            if missing and mark == ("<sub>", "</sub>"):
+                mark = ("", "")
+            cell_str = _cell(raw_v if (v is None or type(v).__name__ == "NAType") else v, mark)
+            if not missing and (plain := _strip_marks(cell_str)):
+                non_missing[j].append(plain)
+            out.append(cell_str)
         rows.append(out)
 
-    # align off the rendered strings, so pandas and polars behave the same
-    numeric = [bool(vals := [_strip_marks(r[j + off]) for r in rows if _strip_marks(r[j + off])])
-               and all(NUMERIC.fullmatch(c) for c in vals)
-               for j in range(len(cols))]
-    align = ["left"] * off + ["right" if n else "left" for n in numeric]
+    # align off non-missing rendered strings so pandas, polars, and sub_missing("—") behave the same
+    right = [
+        all(NUMERIC.fullmatch(c) for c in vals) if vals else col_align[col] == "right"
+        for col, vals in zip(cols, non_missing)
+    ]
+    align = ["left"] * off + ["right" if r else "left" for r in right]
     parts = []
     if gt._heading.title:
         parts += [f"### Table: {_text(gt._heading.title)}", ""]  # labelled like a paper, and deep enough not to outrank the page

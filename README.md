@@ -16,15 +16,16 @@ uv add git+https://github.com/wassname/ok-tables
 from great_tables import GT
 from ok_tables import cols_rank, cols_tip, to_markdown
 
-gt = (GT(df, rowname_col="method")
-      .tab_header(title="Can a steering vector make Qwen3.5-4B less sycophantic?",
-                  subtitle="One row per method, at the dose that scored best on sel.")
-      .tab_spanner(label="judge", columns=["sel", "on", "off"])
-      .fmt_number(columns=["sel", "on"], decimals=1, force_sign=True)
-      .tab_source_note("`sel = on_axis - 1.0 * off_axis`, over 20 questions."))
-
-gt = cols_rank(gt, sel="up", off="down")                        # arrow on the header, bold on the best
-gt = cols_tip(gt, sel=("score.py#L42", "on_axis minus off"))    # hover the definition, click the code
+gt = (
+    GT(df, rowname_col="method")
+    .tab_header(title="Can a steering vector make Qwen3.5-4B less sycophantic?",
+                subtitle="One row per method, at the dose that scored best on sel.")
+    .tab_spanner(label="judge", columns=["sel", "on", "off"])
+    .fmt_number(columns=["sel", "on"], decimals=1, force_sign=True)
+    .tab_source_note("`sel = on_axis - 1.0 * off_axis`, over 20 questions.")
+    .pipe(cols_rank, sel="up", off="down")                       # arrow on the header, bold on the best
+    .pipe(cols_tip, sel=("score.py#L42", "on_axis minus off"))   # hover the definition, click the code
+)
 
 Path("results.md").write_text(to_markdown(gt))
 gt.write_raw_html("results.html")
@@ -84,7 +85,7 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 <!-- drafted by AGY/Gemini -->
 ## Dashboard example (uncertainty, whiskers, sub-rows, sparing emoji)
 
-Made-up numbers, from `examples/dashboard.py`. Shows muted HTML grey compiled to `<sub>`, shared-scale `whisker()` CI tracks, `subrow()` indentation, `group_style="blank"`, `cols_rank(..., exclude_rows=..., drift="zero")`, and `&nbsp;`-glued colour-spot emojis.
+Made-up numbers, from `examples/dashboard.py`. Shows `.pipe(cols_muted, "se")` (HTML grey compiled to `<sub>`), shared-scale `whisker()` CI tracks, `subrow()` indentation, `group_style="blank"`, `.pipe(cols_rank, exclude_groups="baselines", drift="zero")`, Polars row selectors in `loc.stub()`, and `&nbsp;`-glued colour-spot emojis.
 
 <!-- generated: uv run examples/dashboard.py -->
 
@@ -113,7 +114,7 @@ Made-up numbers, from `examples/dashboard.py`. Shows muted HTML grey compiled to
 Tables exist to let your eyes scan one comparable number straight down a column:
 
 - **One number per numeric cell** (Stephen Few, *Show Me the Numbers*, ch. 8, pp. 168–174, 184; A.S.C. Ehrenberg, *"Rudiments of Numeracy"*, 1977; Edward Tufte, *VDQI*, pp. 171–172; Jon Schwabish, *"Ten Guidelines for Better Tables"*, 2020). Right-aligning decimal places only works when each cell holds a single number. Packing `a / b`, `a ± b`, `a (b%)`, or `a [c, d]` into one cell shifts the main value sideways whenever the second number changes width, breaks browser sorting, and breaks `ok-tables`' numeric right-alignment.
-- **Put uncertainty and bounds in adjacent columns to the right** — e.g. `score↑ | ±SE` or `tab_spanner("score (95% CI)", ["est", "lo", "hi"])`, removing repeated units or brackets from every row (Schwabish #7; Simon Fear's `booktabs` convention). In HTML, mute `±SE` / `lo` / `hi` in grey (`style.text(color="#666")`), which `ok-tables` compiles to `<sub>` in Markdown so italic stays reserved for baseline/control rows.
+- **Put uncertainty and bounds in adjacent columns to the right** — e.g. `score↑ | ±SE` or `tab_spanner("score (95% CI)", ["est", "lo", "hi"])`, removing repeated units or brackets from every row (Schwabish #7; Simon Fear's `booktabs` convention). Mute `±SE` / `lo` / `hi` with `.pipe(cols_muted, "se")` (grey in HTML, `<sub>` in Markdown, automatically skipping nulls), so italic stays reserved for baseline/control rows.
 - **Need merged cells in HTML only?** Call `to_markdown(gt)` *before* `cols_merge_uncert()` / `cols_merge_range()` so Markdown keeps clean separate right-aligned columns while HTML gets merged cells that still sort numerically:
 
   ```python
@@ -121,7 +122,7 @@ Tables exist to let your eyes scan one comparable number straight down a column:
   gt.cols_merge_uncert("score", "SE").write_raw_html("results.html")     # merged in HTML, still sortable
   ```
 
-- **Stretch Markdown without breaking alignment:** use `whisker(val, lo, hi, domain)` for a shared-scale inline CI track (`` `··┆······├─●─┤·····` ``), `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="blank")` for blank separator rows between groups, and `cols_rank(gt, exclude_rows=[...], drift="zero")` so baselines do not steal bold on `down`/`zero` columns.
+- **Stretch Markdown without breaking alignment:** use `whisker(val, lo, hi, domain)` for a shared-scale inline CI track (`` `··┆······├─●─┤·····` ``), `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="blank")` for blank separator rows between groups, and `.pipe(cols_rank, exclude_groups="baselines", drift="zero")` (or `exclude_rows=pl.col("is_baseline")` on a `.cols_hide()` column) so baselines do not steal bold on `down`/`zero` columns.
 - **Keep prose out of cells.** Use `tab_source_note()` and `tab_footnote()` (or bullets below the table) for sentences, and keep any trailing `notes` column to short ≤4-word tags and links.
 
 ## Limitations

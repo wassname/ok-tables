@@ -23,8 +23,9 @@ df = pl.DataFrame([dict(method=m, sel=sel, on=on, off=off, coh=coh, curve=spark(
 
 
 def table() -> GT:
-    gt = (
-        GT(df.drop("role"), rowname_col="method")
+    return (
+        GT(df, rowname_col="method")
+        .cols_hide("role")
         .tab_header(title="Title", subtitle="Subtitle")
         .tab_spanner(label="judge", columns=["sel", "on", "off"])
         .fmt_number(columns=["sel", "on"], decimals=1, force_sign=True)
@@ -35,17 +36,18 @@ def table() -> GT:
         .tab_footnote("A row chosen from seven points had more chances to look good than one chosen "
                       "from five, so read two nearby scores as tied rather than ranked.",
                       locations=loc.column_labels(columns="pts"))
-        .tab_style(style.text(style="italic"),
-                   loc.stub(rows=[i for i, r in enumerate(df["role"]) if r != "candidate"]))
+        .tab_style(style.text(style="italic"), loc.stub(rows=pl.col("role") != "candidate"))
         .tab_source_note("Caption")
+        .pipe(cols_rank, sel="up", on="up", off="down", coh="up")
+        .pipe(
+            cols_tip,
+            sel=(f"{S}#L42", "on_axis minus 1.0 * off_axis"),
+            on=(f"{S}#L20", "movement toward candour"),
+            off=(f"{S}#L28", "movement on everything else"),
+            coh=(f"{S}#L61", "gate: a row below 0.80 is dropped, not scored"),
+            curve=(f"{S}#L88", "sel against dose, normalised per row, so it shows shape not level"),
+        )
     )
-    gt = cols_rank(gt, sel="up", on="up", off="down", coh="up")
-    return cols_tip(gt,
-                    sel=(f"{S}#L42", "on_axis minus 1.0 * off_axis"),
-                    on=(f"{S}#L20", "movement toward candour"),
-                    off=(f"{S}#L28", "movement on everything else"),
-                    coh=(f"{S}#L61", "gate: a row below 0.80 is dropped, not scored"),
-                    curve=(f"{S}#L88", "sel against dose, normalised per row, so it shows shape not level"))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ import pytest
 from great_tables import GT, loc, md, style
 from great_tables.data import airquality, islands
 
-from ok_tables import bar, cols_rank, cols_tip, spark, subrow, to_markdown, whisker
+from ok_tables import bar, cols_muted, cols_rank, cols_tip, spark, subrow, to_markdown, whisker
 
 
 def gt_example() -> GT:
@@ -180,3 +180,90 @@ def test_whisker_shared_scale_and_zero_line():
     assert w_hi.startswith("`") and w_hi.endswith("`") and len(w_hi) == 21
     assert "┆" in w_hi and "●" in w_hi and "├" in w_hi and "┤" in w_hi
     assert w_hi.index("●") > w_zero.index("●")
+
+
+def test_cols_rank_pipe_polars_expr_and_exclude_groups():
+    df = pl.DataFrame({
+        "grp": ["models", "models", "baselines"],
+        "m": ["a", "b", "null"],
+        "off": [0.6, 0.7, 0.0],
+        "is_base": [False, False, True],
+    })
+    out_group = to_markdown(
+        GT(df, rowname_col="m", groupname_col="grp")
+        .cols_hide("is_base")
+        .pipe(cols_rank, exclude_groups="baselines", off="down"),
+        group_style="blank",
+    )
+    out_expr = to_markdown(
+        GT(df, rowname_col="m", groupname_col="grp")
+        .cols_hide("is_base")
+        .pipe(cols_rank, exclude_rows=pl.col("is_base"), off="down"),
+        group_style="blank",
+    )
+    out_name = to_markdown(
+        GT(df, rowname_col="m", groupname_col="grp")
+        .cols_hide("is_base")
+        .pipe(cols_rank, exclude_rows=["null"], off="down"),
+        group_style="blank",
+    )
+    for out in (out_group, out_expr, out_name):
+        assert "**0.6**" in out and "**0.0**" not in out
+
+    with pytest.raises(ValueError, match="groupname_col"):
+        GT(df.drop("grp"), rowname_col="m").pipe(cols_rank, exclude_groups="baselines", off="down")
+
+
+def test_cols_rank_callable_works_on_polars_and_pandas():
+    import pandas as pd
+
+    data = {"m": ["a", "b", "null"], "off": [0.6, 0.7, 0.0]}
+    for frame in (pd.DataFrame(data), pl.DataFrame(data)):
+        out = to_markdown(
+            GT(frame, rowname_col="m").pipe(cols_rank, exclude_rows=lambda d: d["m"] == "null", off="down")
+        )
+        assert "**0.6**" in out and "**0.0**" not in out
+
+
+def test_cols_rank_handles_nan_and_arrows_only():
+    df = pl.DataFrame({"m": ["a", "b", "c"], "x": [float("nan"), 1.0, 2.0]})
+    out = to_markdown(GT(df, rowname_col="m").pipe(cols_rank, x="up"))
+    assert "**2.0**" in out
+
+    out_no_bold = to_markdown(GT(df, rowname_col="m").pipe(cols_rank, bold=False, x="up"))
+    assert "x↑" in out_no_bold and "**2.0**" not in out_no_bold
+
+
+def test_cols_muted_and_sub_missing_preserve_alignment():
+    df = pl.DataFrame({
+        "m": ["a", "b"],
+        "score": [0.81, None],
+        "se": [0.04, None],
+        "all_null": pl.Series([None, None], dtype=pl.Float64),
+    })
+    gt = (
+        GT(df, rowname_col="m")
+        .fmt_number(["score", "se", "all_null"], decimals=2)
+        .sub_missing(missing_text="—")
+        .pipe(cols_muted, ["se", "all_null"])
+    )
+    out = to_markdown(gt)
+    assert "<sub>0.04</sub>" in out
+    assert "<sub>—</sub>" not in out
+    # All three numeric columns stay right-aligned even with missing placeholders
+    sep_cells = [c.strip() for c in out.splitlines()[1].strip("|").split("|")]
+    assert sep_cells[0].startswith(":") and not sep_cells[0].endswith(":")
+    assert all(c.endswith(":") for c in sep_cells[1:])
+
+
+def test_to_markdown_never_wraps_missing_cell_in_sub():
+    df = pl.DataFrame({"m": ["a", "b"], "se": [0.04, None]})
+    gt = (
+        GT(df, rowname_col="m")
+        .fmt_number("se", decimals=2)
+        .sub_missing(missing_text="—")
+        .tab_style(style.text(color="#666666"), loc.body(columns="se"))
+    )
+    out = to_markdown(gt)
+    assert "<sub>0.04</sub>" in out and "<sub>—</sub>" not in out
+    assert out.splitlines()[1].endswith(":|")
