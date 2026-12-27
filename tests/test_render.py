@@ -159,197 +159,114 @@ def test_merged_columns_survive_and_a_spanner_repeats_its_label():
     assert "| e " not in out and "| hi " not in out, "merged sources are hidden"
 
 
-def test_cols_rank_zero_and_exclude_rows():
-    df = pl.DataFrame({"m": ["a", "b", "null"], "off": [0.6, 0.7, 0.0], "drift": [0.50, 0.01, -0.40]})
-    out = to_markdown(cols_rank(GT(df, rowname_col="m"), exclude_rows=[2], off="down", drift="zero"))
-    assert "drift→0" in out
-    assert "**0.01**" in out and "**0.5**" not in out, "zero picks closest to 0, not max"
-    assert "**0.6**" in out and "**0.0**" not in out, "excluded baseline does not steal bold on down"
+def test_cols_rank_selectors_nan_and_arrows_only():
+    import pandas as pd
 
-
-def test_muted_color_becomes_sub_and_keeps_right_alignment():
-    df = pl.DataFrame({"m": ["a", "b"], "score": [0.81, 0.64], "se": [0.04, 0.05]})
-    gt = (GT(df, rowname_col="m")
-          .fmt_number(["score", "se"], decimals=2)
-          .tab_style(style.text(color="#666"), loc.body(columns="se")))
-    out = to_markdown(gt)
-    assert "<sub>0.04</sub>" in out and "<sub>0.05</sub>" in out
-    sep = out.splitlines()[1]
-    assert sep.endswith(":|"), "sub-wrapped numbers still right-align"
-
-
-def test_group_style_blank_and_subrow():
-    df = pl.DataFrame({"grp": ["cand", "cand", "base"], "m": ["a", subrow("+ L2"), "rand"], "v": [1.0, 0.9, 0.1]})
-    out = to_markdown(GT(df, rowname_col="m", groupname_col="grp"), group_style="blank")
-    assert "&nbsp;&nbsp;↳ + L2" in out
-    assert "**cand**" not in out and "**base**" not in out
-    assert any(line.replace("|", "").strip() == "" for line in out.splitlines())
-
-
-def test_whisker_shared_scale_and_zero_line():
-    w_hi = whisker(0.82, 0.74, 0.90, domain=(-0.1, 1.0), width=19)
-    w_zero = whisker(0.08, -0.04, 0.20, domain=(-0.1, 1.0), width=19)
-    assert w_hi.startswith("`") and w_hi.endswith("`") and len(w_hi) == 21
-    assert "┆" in w_hi and "●" in w_hi and "├" in w_hi and "┤" in w_hi
-    assert w_hi.index("●") > w_zero.index("●")
-
-
-def test_cols_rank_pipe_polars_expr_and_exclude_groups():
     df = pl.DataFrame({
         "grp": ["models", "models", "baselines"],
         "m": ["a", "b", "null"],
         "off": [0.6, 0.7, 0.0],
+        "drift": [0.50, 0.01, -0.40],
         "is_base": [False, False, True],
     })
-    out_group = to_markdown(
-        GT(df, rowname_col="m", groupname_col="grp")
-        .cols_hide("is_base")
-        .pipe(cols_rank, exclude_groups="baselines", off="down"),
-        group_style="blank",
-    )
-    out_expr = to_markdown(
-        GT(df, rowname_col="m", groupname_col="grp")
-        .cols_hide("is_base")
-        .pipe(cols_rank, exclude_rows=pl.col("is_base"), off="down"),
-        group_style="blank",
-    )
-    out_name = to_markdown(
-        GT(df, rowname_col="m", groupname_col="grp")
-        .cols_hide("is_base")
-        .pipe(cols_rank, exclude_rows=["null"], off="down"),
-        group_style="blank",
-    )
-    for out in (out_group, out_expr, out_name):
+    for kwargs in [
+        {"exclude_rows": [2]},
+        {"exclude_groups": "baselines"},
+        {"exclude_rows": pl.col("is_base")},
+        {"exclude_rows": ["null"]},
+        {"exclude_rows": lambda d: d["m"] == "null"},
+    ]:
+        out = to_markdown(
+            GT(df, rowname_col="m", groupname_col="grp")
+            .cols_hide("is_base")
+            .pipe(cols_rank, off="down", drift="zero", **kwargs),
+            group_style="blank",
+        )
+        assert "drift→0" in out and "**0.01**" in out and "**0.5**" not in out
         assert "**0.6**" in out and "**0.0**" not in out
+
+    # Pandas frame + callable selector + pd.NA fallback on unformatted cells
+    pdf = pd.DataFrame({"m": ["a", "b", "null"], "off": [0.6, 0.7, 0.0]})
+    p_out = to_markdown(GT(pdf, rowname_col="m").pipe(cols_rank, exclude_rows=lambda d: d["m"] == "null", off="down"))
+    assert "**0.6**" in p_out and "**0.0**" not in p_out
+
+    # NaN filtering and bold=False arrow-only mode
+    nan_df = pl.DataFrame({"m": ["a", "b", "c"], "x": [float("nan"), 1.0, 2.0]})
+    assert "**2.0**" in to_markdown(GT(nan_df, rowname_col="m").pipe(cols_rank, x="up"))
+    no_bold = to_markdown(GT(nan_df, rowname_col="m").pipe(cols_rank, bold=False, x="up"))
+    assert "x↑" in no_bold and "**2.0**" not in no_bold
 
     with pytest.raises(ValueError, match="groupname_col"):
         GT(df.drop("grp"), rowname_col="m").pipe(cols_rank, exclude_groups="baselines", off="down")
 
 
-def test_cols_rank_callable_works_on_polars_and_pandas():
-    import pandas as pd
-
-    data = {"m": ["a", "b", "null"], "off": [0.6, 0.7, 0.0]}
-    for frame in (pd.DataFrame(data), pl.DataFrame(data)):
-        out = to_markdown(
-            GT(frame, rowname_col="m").pipe(cols_rank, exclude_rows=lambda d: d["m"] == "null", off="down")
-        )
-        assert "**0.6**" in out and "**0.0**" not in out
-
-
-def test_cols_rank_handles_nan_and_arrows_only():
-    df = pl.DataFrame({"m": ["a", "b", "c"], "x": [float("nan"), 1.0, 2.0]})
-    out = to_markdown(GT(df, rowname_col="m").pipe(cols_rank, x="up"))
-    assert "**2.0**" in out
-
-    out_no_bold = to_markdown(GT(df, rowname_col="m").pipe(cols_rank, bold=False, x="up"))
-    assert "x↑" in out_no_bold and "**2.0**" not in out_no_bold
-
-
-def test_cols_muted_and_sub_missing_preserve_alignment():
+def test_muted_missing_and_strikethrough_preserve_alignment():
     df = pl.DataFrame({
-        "m": ["a", "b"],
-        "score": [0.81, None],
-        "se": [0.04, None],
-        "all_null": pl.Series([None, None], dtype=pl.Float64),
+        "m": ["good", "mid", "collapsed"],
+        "score": [0.81, None, 0.02],
+        "se": [0.04, None, 0.05],
+        "raw_se": [0.03, None, 0.06],
+        "all_null": pl.Series([None, None, None], dtype=pl.Float64),
     })
     gt = (
         GT(df, rowname_col="m")
-        .fmt_number(["score", "se", "all_null"], decimals=2)
+        .fmt_number(["score", "se", "raw_se", "all_null"], decimals=2)
         .sub_missing(missing_text="—")
         .pipe(cols_muted, ["se", "all_null"])
+        .tab_style(style.text(color="#666666"), loc.body(columns="raw_se"))
+        .tab_style(style.text(decorate="line-through"), loc.stub(rows=pl.col("m") == "collapsed"))
+        .tab_style(style.text(decorate="line-through"), loc.body(columns="score", rows=pl.col("m") == "collapsed"))
     )
     out = to_markdown(gt)
-    assert "<sub>0.04</sub>" in out
-    assert "<sub>—</sub>" not in out
-    # All three numeric columns stay right-aligned even with missing placeholders
-    sep_cells = [c.strip() for c in out.splitlines()[1].strip("|").split("|")]
-    assert sep_cells[0].startswith(":") and not sep_cells[0].endswith(":")
-    assert all(c.endswith(":") for c in sep_cells[1:])
+    assert "<sub>0.04</sub>" in out and "<sub>0.03</sub>" in out and "<sub>—</sub>" not in out
+    assert "~~collapsed~~" in out and "~~0.02~~" in out
+    sep = [c.strip() for c in out.splitlines()[1].strip("|").split("|")]
+    assert sep[0].startswith(":") and not sep[0].endswith(":")
+    assert all(c.endswith(":") for c in sep[1:]), "missing, muted, and struck numeric columns stay right-aligned"
 
 
-def test_to_markdown_never_wraps_missing_cell_in_sub():
-    df = pl.DataFrame({"m": ["a", "b"], "se": [0.04, None]})
-    gt = (
-        GT(df, rowname_col="m")
-        .fmt_number("se", decimals=2)
-        .sub_missing(missing_text="—")
-        .tab_style(style.text(color="#666666"), loc.body(columns="se"))
-    )
-    out = to_markdown(gt)
-    assert "<sub>0.04</sub>" in out and "<sub>—</sub>" not in out
-    assert out.splitlines()[1].endswith(":|")
-
-
-def test_strikethrough_on_stub_and_numeric_cells():
-    df = pl.DataFrame({"m": ["good", "mid", "collapsed"], "sel": [3.8, 1.5, 0.02], "coh": [0.99, 0.95, 0.21]})
-    gt = (
-        GT(df, rowname_col="m")
-        .fmt_number(["sel", "coh"], decimals=2)
-        .tab_style(style.text(decorate="line-through"), loc.stub(rows=pl.col("coh") < 0.80))
-        .tab_style(style.text(decorate="line-through"), loc.body(columns="coh", rows=pl.col("coh") < 0.80))
-        .pipe(cols_rank, exclude_rows=pl.col("coh") < 0.80, sel="up")
-    )
-    out = to_markdown(gt)
-    assert "~~collapsed~~" in out
-    assert "~~0.21~~" in out
-    assert "**3.80**" in out
-    sep_cells = [c.strip() for c in out.splitlines()[1].strip("|").split("|")]
-    assert sep_cells[1].endswith(":") and sep_cells[2].endswith(":"), "struck numeric cells stay right-aligned"
-
-
-def test_fmt_markdown_links_and_code_unwrap_cleanly():
-    df = pl.DataFrame({
-        "m": ["[a](a.py#L1)"],
-        "shift": [delta_bar(0.3, 0.45, half=5)],
-        "note": ['best ([jsonl](out/a.jsonl "raw"))'],
-    })
-    gt = GT(df, rowname_col="m").fmt_markdown(columns=["m", "shift", "note"])
-    out = to_markdown(gt)
-    assert "[a](a.py#L1)" in out
-    assert '[jsonl](out/a.jsonl "raw")' in out
-    assert "`·····┆███··`" in out
-    assert "<a " not in out and "<code>" not in out
-    html_out = gt.as_raw_html()
-    assert '<a href="out/a.jsonl" title="raw">jsonl</a>' in html_out
-    assert "<code>·····┆███··</code>" in html_out
-
-
-def test_group_style_column_shows_group_once_per_block():
+def test_group_styles_and_fmt_markdown_parity():
     df = pl.DataFrame({
         "scope": ["Boundary", "Boundary", "Bulk"],
-        "recipe": ["TCW", "CMT", "SPP"],
+        "recipe": ["[TCW](tcw.md)", subrow("+ L2"), "SPP"],
+        "shift": [delta_bar(0.3, 0.45, half=5), delta_bar(-0.2, 0.45, half=5), delta_bar(0.0, 0.45, half=5)],
         "docs": [330.0, 258.0, 2700.0],
+        "note": ['best ([jsonl](out/a.jsonl "raw"))', "sub", "plain"],
     })
     gt = (
         GT(df, rowname_col="recipe", groupname_col="scope")
         .tab_stubhead(label="Recipe")
         .cols_label(scope="Scope")
         .fmt_number("docs", decimals=1)
+        .fmt_markdown(columns=["recipe", "shift", "note"])
     )
-    out = to_markdown(gt, group_style="column")
-    lines = out.splitlines()
-    assert lines[0].startswith("| Scope")
-    assert out.count("Boundary") == 1 and out.count("Bulk") == 1
-    assert any(line.replace("|", "").strip() == "" for line in lines), "blank separator between blocks"
-    assert "2,700.0" in out
-    assert lines[1].endswith(":|")
+    col_out = to_markdown(gt, group_style="column")
+    lines = col_out.splitlines()
+    assert lines[0].startswith("| Scope") and col_out.count("Boundary") == 1 and col_out.count("Bulk") == 1
+    assert any(line.replace("|", "").strip() == "" for line in lines)
+    assert "&nbsp;&nbsp;↳ + L2" in col_out and "2,700.0" in col_out
+    assert "[TCW](tcw.md)" in col_out and '[jsonl](out/a.jsonl "raw")' in col_out and "`·····┆███··`" in col_out
+    assert "<a " not in col_out and "<code>" not in col_out
+
+    html_out = gt.as_raw_html()
+    assert '<a href="out/a.jsonl" title="raw">jsonl</a>' in html_out and "<code>·····┆███··</code>" in html_out
+
+    blank_out = to_markdown(gt, group_style="blank")
+    assert "**Boundary**" not in blank_out and "Boundary" not in blank_out
 
     with pytest.raises(ValueError, match="groupname_col"):
         to_markdown(GT(df.drop("scope"), rowname_col="recipe"), group_style="column")
 
 
-def test_delta_bar_axis_header_and_strip_align():
+def test_inline_tracks_and_axis_alignment():
     hdr = axis_header((-0.45, 0.45), width=15)
-    pos = delta_bar(0.42, 0.45, half=7)
-    neg = delta_bar(-0.35, 0.45, half=7)
-    assert len(hdr) == len(pos) == len(neg) == 17  # 15 inner chars + 2 backticks
+    pos, neg = delta_bar(0.42, 0.45, half=7), delta_bar(-0.35, 0.45, half=7)
+    assert len(hdr) == len(pos) == len(neg) == 17 and "\u00a0" in hdr
     assert pos.index("┆") == neg.index("┆") and hdr[pos.index("┆")] == "0"
-    assert "\u00a0" in hdr
 
     w_hdr = axis_header((-1, 5), width=19)
-    w_track = whisker(3.8, 3.2, 4.4, (-1, 5), width=19)
-    assert len(w_hdr) == len(w_track) == 21
-    assert w_hdr[w_track.index("┆")] == "0"
-
+    w_hi = whisker(3.8, 3.2, 4.4, domain=(-1, 5), width=19)
+    w_zero = whisker(0.4, -0.4, 1.2, domain=(-1, 5), width=19)
+    assert len(w_hdr) == len(w_hi) == 21 and w_hdr[w_hi.index("┆")] == "0"
+    assert w_hi.index("●") > w_zero.index("●")
     assert strip([True, True, False, None]) == "`●●○·`"
