@@ -16,6 +16,8 @@ BLOCKS = "▁▂▃▄▅▆▇█"
 PARTIALS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"]
 ARROW = {"up": "↑", "down": "↓", "zero": "→0"}
 ANCHOR = re.compile(r'<a href="([^"]*)" title="([^"]*)">(.*?)</a>')
+HTML_LINK = re.compile(r'<a href="([^"]*)"(?:\s+title="([^"]*)")?>(.*?)</a>')
+HTML_CODE = re.compile(r"<code>(.*?)</code>")
 NUMERIC = re.compile(r"[-+−]?[$£€¥]?[\d,]*\.?\d+\s*[%KMBT]?")  # also currency and compact
 SUB_TAG = re.compile(r"</?sub>")
 
@@ -50,6 +52,51 @@ def whisker(val: float, lo: float, hi: float, domain: tuple[float, float], width
     chars[i_lo], chars[i_hi] = "├", "┤"
     chars[i_v] = "●"
     return "`" + "".join(chars) + "`"
+
+
+def delta_bar(val: float, max_abs: float, half: int = 7) -> str:
+    """Signed diverging bar around a shared `┆=0` axis (inner width `2*half + 1`)."""
+    if max_abs <= 0:
+        raise ValueError(f"max_abs must be > 0, got {max_abs}")
+    if half < 1:
+        raise ValueError(f"half must be >= 1, got {half}")
+    n = round(min(1.0, abs(val) / max_abs) * half)
+    if val >= 0:
+        left, right = "·" * half, "█" * n + "·" * (half - n)
+    else:
+        left, right = "·" * (half - n) + "█" * n, "·" * half
+    return f"`{left}┆{right}`"
+
+
+def axis_header(domain: tuple[float, float], width: int, fmt: str = ".2g") -> str:
+    """Monospace axis header aligning `0` directly over `┆` for `delta_bar()` or `whisker()`.
+
+    Uses U+00A0 non-breaking spaces inside backticks so HTML/GFM `<code>` never collapses padding.
+    Pass `width=2*half + 1` for `delta_bar(..., half=half)`, or the same `width` as `whisker()`.
+    Wrap with `great_tables.md(...)` in `cols_label()` so HTML gets `<code>` too.
+    """
+    a, b = domain
+    if a >= b:
+        raise ValueError(f"domain must satisfy lo < hi, got {domain}")
+    lo_s = f"{a:{fmt}}"
+    hi_s = f"{b:+{fmt}}" if a < 0 < b else f"{b:{fmt}}"
+    if len(lo_s) + len(hi_s) + 1 > width:
+        raise ValueError(f"width {width} too narrow for labels {lo_s!r} and {hi_s!r}")
+    buf = ["\u00a0"] * width
+    for i, ch in enumerate(lo_s):
+        buf[i] = ch
+    for i, ch in enumerate(hi_s):
+        buf[width - len(hi_s) + i] = ch
+    if a < 0 < b:
+        z = round((0.0 - a) / (b - a) * (width - 1))
+        if len(lo_s) < z < width - len(hi_s) - 1:
+            buf[z] = "0"
+    return "`" + "".join(buf) + "`"
+
+
+def strip(values: Sequence[bool | None], *, on: str = "●", off: str = "○", missing: str = "·") -> str:
+    """Per-seed or per-item monochrome status strip in monospace backticks (`●`/`○`/`·`)."""
+    return "`" + "".join(missing if v is None else (on if v else off) for v in values) + "`"
 
 
 def subrow(label: str) -> str:
@@ -199,13 +246,18 @@ def _at(frame, col: str, i: int):
 
 def _cell(value, mark: tuple[str, str]) -> str:
     """A pipe would end the column, and great-tables' unicode minus would not match a grep for -."""
-    text = str(value).replace("|", r"\|").replace("−", "-")
+    text = HTML_LINK.sub(
+        lambda m: f'[{m[3]}]({m[1]} "{m[2]}")' if m[2] else f"[{m[3]}]({m[1]})",
+        str(value),
+    )
+    text = HTML_CODE.sub(r"`\1`", text)
+    text = text.replace("|", r"\|").replace("−", "-")
     left, right = mark
     return f"{left}{text}{right}"
 
 
 def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], tuple[str, str]]:
-    """Bold, italic, and muted colour (`<sub>`) per cell. Shading has no markdown form."""
+    """Bold, italic, strikethrough, and muted colour (`<sub>`) per cell. Shading is HTML-only."""
     out = {}
     for s in gt._styles:
         for cell in s.styles:
@@ -214,6 +266,8 @@ def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], tuple[str, str]]:
                 mark = ("**", "**")
             elif getattr(cell, "style", None) == "italic":
                 mark = ("*", "*")
+            elif getattr(cell, "decorate", None) == "line-through":
+                mark = ("~~", "~~")
             elif getattr(cell, "color", None):
                 mark = ("<sub>", "</sub>")  # muted HTML text maps to GFM's only subordinate text tag
             if mark and s.rownum is not None:
@@ -222,24 +276,27 @@ def _marks(gt: GT, stub: str | None) -> dict[tuple[int, str], tuple[str, str]]:
 
 
 def _strip_marks(cell: str) -> str:
-    return SUB_TAG.sub("", cell).strip("*")
+    return SUB_TAG.sub("", cell).strip("*~")
 
 
 def to_markdown(gt: GT, *, group_style: str = "label") -> str:
-    if group_style not in ("label", "blank"):
-        raise ValueError(f"group_style must be 'label' or 'blank', got {group_style!r}")
+    if group_style not in ("label", "blank", "column"):
+        raise ValueError(f"group_style must be 'label', 'blank', or 'column', got {group_style!r}")
     built = gt._build_data(context="html")
     body = built._body.body
     boxhead = [c for c in gt._boxhead if c.type.name in ("default", "stub")]
     stub = next((c.var for c in gt._boxhead if c.type.name == "stub"), None)
     cols = [c.var for c in boxhead if c.var != stub]
+    group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
+    if group_style == "column" and group is None:
+        raise ValueError("group_style='column' requires a GT built with groupname_col")
     spanner = {v: s.spanner_label for s in gt._spanners for v in s.vars}
     marks = _marks(gt, stub)
 
     notes = [(f.colname, f.footnotes[0]) for f in gt._footnotes if f.colname]
     fn_no = {col: i + 1 for i, (col, _) in enumerate(notes)}
 
-    headers = [_text(gt._stubhead or stub)] if stub else []
+    headers = ([_label(gt, group)] if group_style == "column" else []) + ([_text(gt._stubhead or stub)] if stub else [])
     defs = []
     for col in cols:
         h = _label(gt, col)
@@ -253,19 +310,24 @@ def to_markdown(gt: GT, *, group_style: str = "label") -> str:
             h += f"[^{fn_no[col]}]"
         headers.append(h)
 
-    group = next((c.var for c in gt._boxhead if c.type.name == "row_group"), None)
     col_align = {c.var: c.column_align for c in boxhead}
-    off = 1 if stub else 0
+    grp_off = 1 if group_style == "column" else 0
+    off = grp_off + (1 if stub else 0)
     rows, seen = [], None
     non_missing: list[list[str]] = [[] for _ in cols]
     for i in range(len(body)):
+        grp_cell = ""
         if group and (g := _at(gt._tbl_data, group, i)) != seen:
             if group_style == "label":
                 rows.append([f"**{g}**"] + [""] * len(cols))  # markdown has no row groups, so label a row
             elif seen is not None:
                 rows.append([""] * (len(cols) + off))          # blank separator row between groups
+            if group_style == "column":
+                grp_cell = _cell(g, ("", ""))                  # Few Fig. 8.47: show group once per block
             seen = g
-        out = [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ("", "")))] if stub else []
+        out = ([grp_cell] if group_style == "column" else []) + (
+            [_cell(_at(gt._tbl_data, stub, i), marks.get((i, stub), ("", "")))] if stub else []
+        )
         for j, col in enumerate(cols):
             raw_v = _at(gt._tbl_data, col, i)
             missing = _is_missing(raw_v)

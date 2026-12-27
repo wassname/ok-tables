@@ -4,7 +4,19 @@ import pytest
 from great_tables import GT, loc, md, style
 from great_tables.data import airquality, islands
 
-from ok_tables import bar, cols_muted, cols_rank, cols_tip, spark, subrow, to_markdown, whisker
+from ok_tables import (
+    axis_header,
+    bar,
+    cols_muted,
+    cols_rank,
+    cols_tip,
+    delta_bar,
+    spark,
+    strip,
+    subrow,
+    to_markdown,
+    whisker,
+)
 
 
 def gt_example() -> GT:
@@ -267,3 +279,77 @@ def test_to_markdown_never_wraps_missing_cell_in_sub():
     out = to_markdown(gt)
     assert "<sub>0.04</sub>" in out and "<sub>—</sub>" not in out
     assert out.splitlines()[1].endswith(":|")
+
+
+def test_strikethrough_on_stub_and_numeric_cells():
+    df = pl.DataFrame({"m": ["good", "mid", "collapsed"], "sel": [3.8, 1.5, 0.02], "coh": [0.99, 0.95, 0.21]})
+    gt = (
+        GT(df, rowname_col="m")
+        .fmt_number(["sel", "coh"], decimals=2)
+        .tab_style(style.text(decorate="line-through"), loc.stub(rows=pl.col("coh") < 0.80))
+        .tab_style(style.text(decorate="line-through"), loc.body(columns="coh", rows=pl.col("coh") < 0.80))
+        .pipe(cols_rank, exclude_rows=pl.col("coh") < 0.80, sel="up")
+    )
+    out = to_markdown(gt)
+    assert "~~collapsed~~" in out
+    assert "~~0.21~~" in out
+    assert "**3.80**" in out
+    sep_cells = [c.strip() for c in out.splitlines()[1].strip("|").split("|")]
+    assert sep_cells[1].endswith(":") and sep_cells[2].endswith(":"), "struck numeric cells stay right-aligned"
+
+
+def test_fmt_markdown_links_and_code_unwrap_cleanly():
+    df = pl.DataFrame({
+        "m": ["[a](a.py#L1)"],
+        "shift": [delta_bar(0.3, 0.45, half=5)],
+        "note": ['best ([jsonl](out/a.jsonl "raw"))'],
+    })
+    gt = GT(df, rowname_col="m").fmt_markdown(columns=["m", "shift", "note"])
+    out = to_markdown(gt)
+    assert "[a](a.py#L1)" in out
+    assert '[jsonl](out/a.jsonl "raw")' in out
+    assert "`·····┆███··`" in out
+    assert "<a " not in out and "<code>" not in out
+    html_out = gt.as_raw_html()
+    assert '<a href="out/a.jsonl" title="raw">jsonl</a>' in html_out
+    assert "<code>·····┆███··</code>" in html_out
+
+
+def test_group_style_column_shows_group_once_per_block():
+    df = pl.DataFrame({
+        "scope": ["Boundary", "Boundary", "Bulk"],
+        "recipe": ["TCW", "CMT", "SPP"],
+        "docs": [330.0, 258.0, 2700.0],
+    })
+    gt = (
+        GT(df, rowname_col="recipe", groupname_col="scope")
+        .tab_stubhead(label="Recipe")
+        .cols_label(scope="Scope")
+        .fmt_number("docs", decimals=1)
+    )
+    out = to_markdown(gt, group_style="column")
+    lines = out.splitlines()
+    assert lines[0].startswith("| Scope")
+    assert out.count("Boundary") == 1 and out.count("Bulk") == 1
+    assert any(line.replace("|", "").strip() == "" for line in lines), "blank separator between blocks"
+    assert "2,700.0" in out
+    assert lines[1].endswith(":|")
+
+    with pytest.raises(ValueError, match="groupname_col"):
+        to_markdown(GT(df.drop("scope"), rowname_col="recipe"), group_style="column")
+
+
+def test_delta_bar_axis_header_and_strip_align():
+    hdr = axis_header((-0.45, 0.45), width=15)
+    pos = delta_bar(0.42, 0.45, half=7)
+    neg = delta_bar(-0.35, 0.45, half=7)
+    assert len(hdr) == len(pos) == len(neg) == 17  # 15 inner chars + 2 backticks
+    assert pos.index("┆") == neg.index("┆") and hdr[pos.index("┆")] == "0"
+    assert "\u00a0" in hdr
+
+    w_hdr = axis_header((-1, 5), width=19)
+    w_track = whisker(3.8, 3.2, 4.4, (-1, 5), width=19)
+    assert len(w_hdr) == len(w_track) == 21
+    assert w_hdr[w_track.index("┆")] == "0"
+
+    assert strip([True, True, False, None]) == "`●●○·`"
