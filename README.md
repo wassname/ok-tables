@@ -83,25 +83,26 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
 
 <!-- drafted by AGY/Gemini -->
-## Dashboard example (uncertainty, whiskers, sub-rows, sparing emoji)
+## Dashboard example (uncertainty, whiskers, groups, seeds, strikethrough)
 
-Made-up numbers, from `examples/dashboard.py`. Shows `.pipe(cols_muted, "se")` (HTML grey compiled to `<sub>`), shared-scale `whisker()` CI tracks, `subrow()` indentation, `group_style="blank"`, `.pipe(cols_rank, exclude_groups="baselines", drift="zero")`, Polars row selectors in `loc.stub()`, and `&nbsp;`-glued colour-spot emojis.
+Made-up numbers, from `examples/dashboard.py`. Shows `.pipe(cols_muted, "se")` (`<sub>` in Markdown, grey in HTML), `whisker()` + `axis_header()` (aligning `0` over `┆`), `group_style="column"` (group name once per block), `subrow()`, `strip()` seed dots, name-only `~~strikethrough~~` on collapsed rows, `fmt_markdown()` links, and `.pipe(cols_rank, exclude_groups="baselines", exclude_rows=pl.col("collapsed"), ...)`.
 
 <!-- generated: uv run examples/dashboard.py -->
 
 ### Table: Can a steering vector reduce sycophancy without off-axis damage?
 
-*Best dose per method. Baselines italic and excluded from winner bold.*
+*Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.*
 
-| method                 |   [sel↑][sel] |            ±SE | 95% CI [-1, 5] (┆=0)   |   [off↓][off] |   [drift→0][drift] | note           |
-|:-----------------------|--------------:|---------------:|:-----------------------|--------------:|-------------------:|:---------------|
-| 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`  |           0.6 |              +0.12 | 6 doses        |
-| &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`  |       **0.4** |          **+0.02** | lower leak     |
-| vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`  |           0.7 |              +0.09 | 5 doses        |
-| vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`  |           0.6 |              -0.18 | ⚠️&nbsp;1 seed |
-|                        |               |                |                        |               |                    |                |
-| *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`  |           1.2 |              +0.25 | baseline       |
-| *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`  |           0.4 |              -0.01 | null floor     |
+| group      | method                 |   [sel↑][sel] |            ±SE | `-1 0             +5`   |   [off↓][off] |   [drift→0][drift] | seeds   | note               |
+|:-----------|:-----------------------|--------------:|---------------:|:------------------------|--------------:|-------------------:|:--------|:-------------------|
+| candidates | 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`   |           0.6 |              +0.12 | `●●●●●` | [log](out/a.jsonl) |
+|            | &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`   |       **0.4** |          **+0.02** | `●●●●●` | lower leak         |
+|            | vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`   |           0.7 |              +0.09 | `●●●○●` | 5 doses            |
+|            | vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`   |           0.6 |              -0.18 | `●····` | ⚠️ 1 seed          |
+|            | ~~vjp_raw (α=8)~~      |          +0.1 | <sub>0.2</sub> | `··├●┤··············`   |           0.1 |               0.00 | `○○○○○` | collapsed          |
+|            |                        |               |                |                         |               |                    |         |                    |
+| baselines  | *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`   |           1.2 |              +0.25 | `●●●●●` | baseline           |
+|            | *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`   |           0.4 |              -0.01 | `○●○○○` | null floor         |
 
 [sel]: scripts/score.py#L42 "on_axis minus off_axis"
 [off]: scripts/score.py#L28 "movement on unrelated prompts"
@@ -122,7 +123,7 @@ Tables exist to let your eyes scan one comparable number straight down a column:
   gt.cols_merge_uncert("score", "SE").write_raw_html("results.html")     # merged in HTML, still sortable
   ```
 
-- **Stretch Markdown without breaking alignment:** use `whisker(val, lo, hi, domain)` for a shared-scale inline CI track (`` `··┆······├─●─┤·····` ``), `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="blank")` for blank separator rows between groups, and `.pipe(cols_rank, exclude_groups="baselines", drift="zero")` (or `exclude_rows=pl.col("is_baseline")` on a `.cols_hide()` column) so baselines do not steal bold on `down`/`zero` columns.
+- **Stretch Markdown without breaking alignment:** use `whisker()` or `delta_bar()` with `axis_header()` (aligning `0` directly over `┆`), `strip()` for per-seed pass/fail dots, `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="column" | "blank")` for block grouping, `style.text(decorate="line-through")` for disqualified rows, and `.pipe(cols_rank, exclude_groups="baselines", drift="zero")` (or `exclude_rows=pl.col(...)` on a `.cols_hide()` column) so baselines do not steal bold on `down`/`zero` columns.
 - **Keep prose out of cells.** Use `tab_source_note()` and `tab_footnote()` (or bullets below the table) for sentences, and keep any trailing `notes` column to short ≤4-word tags and links.
 
 ## Limitations
