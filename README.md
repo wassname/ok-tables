@@ -12,47 +12,40 @@ uv add git+https://github.com/wassname/ok-tables
 
 ## Example
 
+Full runnable script in `examples/dashboard.py`:
+
 ```python
-from great_tables import GT
-from ok_tables import cols_rank, cols_tip, to_markdown
+from pathlib import Path
+import polars as pl
+from great_tables import GT, loc, md, style
+from ok_tables import axis_header, cols_muted, cols_rank, cols_tip, to_markdown
 
 gt = (
-    GT(df, rowname_col="method")
-    .tab_header(title="Can a steering vector make Qwen3.5-4B less sycophantic?",
-                subtitle="One row per method, at the dose that scored best on sel.")
-    .tab_spanner(label="judge", columns=["sel", "on", "off"])
-    .fmt_number(columns=["sel", "on"], decimals=1, force_sign=True)
-    .tab_source_note("`sel = on_axis - 1.0 * off_axis`, over 20 questions.")
-    .pipe(cols_rank, sel="up", off="down")                       # arrow on the header, bold on the best
-    .pipe(cols_tip, sel=("score.py#L42", "on_axis minus off"))   # hover the definition, click the code
+    GT(df, rowname_col="method", groupname_col="group")
+    .cols_hide("collapsed")
+    .tab_header(title="Can a steering vector reduce sycophancy without off-axis damage?",
+                subtitle="Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.")
+    .cols_label(se="±SE", ci=md(axis_header((-1.0, 5.0), width=19)))  # aligns 0 directly over ┆
+    .fmt_number(columns=["sel"], decimals=1, force_sign=True)
+    .fmt_number(columns=["se", "off"], decimals=1)
+    .fmt_number(columns=["drift"], decimals=2, force_sign=True)
+    .fmt_markdown(columns=["ci", "seeds", "note"])                    # [text](url) & `code` in both MD & HTML
+    .tab_style(style.text(style="italic"), loc.stub(rows=pl.col("group") == "baselines"))
+    .tab_style(style.text(decorate="line-through"), loc.stub(rows=pl.col("collapsed")))
+    .tab_source_note("`sel = on_axis - off_axis` on a 0..5 judge scale.")
+    .pipe(cols_muted, "se")                                           # grey in HTML -> <sub> in MD
+    .pipe(cols_rank, exclude_groups="baselines", exclude_rows=pl.col("collapsed"),
+          sel="up", off="down", drift="zero")                         # ↑ / ↓ / →0 + bold best
+    .pipe(cols_tip, sel=("scripts/score.py#L42", "on_axis minus off_axis"))  # hover tooltip + code link
 )
 
-Path("results.md").write_text(to_markdown(gt))
-gt.write_raw_html("results.html")
+Path("results.md").write_text(to_markdown(gt, group_style="column"))  # group once per block + blank separator row
+gt.cols_merge_uncert("sel", "se").write_raw_html("results.html")
 ```
 
-## The great-tables README example, as markdown
+<!-- generated: uv run examples/dashboard.py -->
 
-Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it against
-[their rendered image](https://posit-dev.github.io/great-tables/assets/gt_sp500_table.svg).
-
-<!-- generated: uv run examples/sp500.py -->
-
-### Table: S&P 500
-
-*2010-06-07 to 2010-06-14*
-
-| date              |      open |      high |       low |     close |   volume |
-|:------------------|----------:|----------:|----------:|----------:|---------:|
-| Mon, Jun 14, 2010 | $1,095.00 | $1,105.91 | $1,089.03 | $1,089.63 |    4.43B |
-| Fri, Jun 11, 2010 | $1,082.65 | $1,092.25 | $1,077.12 | $1,091.60 |    4.06B |
-| Thu, Jun 10, 2010 | $1,058.77 | $1,087.85 | $1,058.77 | $1,086.84 |    5.14B |
-| Wed, Jun 9, 2010  | $1,062.75 | $1,077.74 | $1,052.25 | $1,055.69 |    5.98B |
-| Tue, Jun 8, 2010  | $1,050.81 | $1,063.15 | $1,042.17 | $1,062.00 |    6.19B |
-| Mon, Jun 7, 2010  | $1,065.84 | $1,071.36 | $1,049.86 | $1,050.47 |    5.47B |
-
-
-### Example Table: Can a steering vector reduce sycophancy without off-axis damage?
+### Table: Can a steering vector reduce sycophancy without off-axis damage?
 
 *Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.*
 
@@ -73,6 +66,25 @@ Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it agains
 
 <sub>Table: `sel = on_axis - off_axis` on a 0..5 judge scale.</sub>
 
+## The great-tables README example, as markdown
+
+Their `sp500` example, code unchanged, in `examples/sp500.py`. Compare it against
+[their rendered image](https://posit-dev.github.io/great-tables/assets/gt_sp500_table.svg).
+
+<!-- generated: uv run examples/sp500.py -->
+
+### Table: S&P 500
+
+*2010-06-07 to 2010-06-14*
+
+| date              |      open |      high |       low |     close |   volume |
+|:------------------|----------:|----------:|----------:|----------:|---------:|
+| Mon, Jun 14, 2010 | $1,095.00 | $1,105.91 | $1,089.03 | $1,089.63 |    4.43B |
+| Fri, Jun 11, 2010 | $1,082.65 | $1,092.25 | $1,077.12 | $1,091.60 |    4.06B |
+| Thu, Jun 10, 2010 | $1,058.77 | $1,087.85 | $1,058.77 | $1,086.84 |    5.14B |
+| Wed, Jun 9, 2010  | $1,062.75 | $1,077.74 | $1,052.25 | $1,055.69 |    5.98B |
+| Tue, Jun 8, 2010  | $1,050.81 | $1,063.15 | $1,042.17 | $1,062.00 |    6.19B |
+| Mon, Jun 7, 2010  | $1,065.84 | $1,071.36 | $1,049.86 | $1,050.47 |    5.47B |
 
 ## A more complicated example
 
@@ -104,13 +116,6 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 [^1]: Footnote.
 
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
-
-<!-- drafted by AGY/Gemini -->
-## Dashboard example (uncertainty, whiskers, groups, seeds, strikethrough)
-
-Made-up numbers, from `examples/dashboard.py`. Shows `.pipe(cols_muted, "se")` (`<sub>` in Markdown, grey in HTML), `whisker()` + `axis_header()` (aligning `0` over `┆`), `group_style="column"` (group name once per block), `subrow()`, `strip()` seed dots, name-only `~~strikethrough~~` on collapsed rows, `fmt_markdown()` links, and `.pipe(cols_rank, exclude_groups="baselines", exclude_rows=pl.col("collapsed"), ...)`.
-
-<!-- generated: uv run examples/dashboard.py -->
 
 ## Why one number per column?
 
