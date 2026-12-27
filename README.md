@@ -17,19 +17,19 @@ Full runnable script in `examples/dashboard.py`:
 ```python
 from pathlib import Path
 import polars as pl
-from great_tables import GT, loc, md, style
-from ok_tables import axis_header, cols_muted, cols_rank, cols_tip, to_markdown
+from great_tables import GT, loc, style
+from ok_tables import cols_muted, cols_rank, cols_tip, to_markdown
 
 gt = (
     GT(df, rowname_col="method", groupname_col="group")
     .cols_hide("collapsed")
     .tab_header(title="Can a steering vector reduce sycophancy without off-axis damage?",
                 subtitle="Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.")
-    .cols_label(se="±SE", ci=md(axis_header((-1.0, 5.0), width=19)))  # aligns 0 directly over ┆
+    .cols_label(se="±SE")
     .fmt_number(columns=["sel"], decimals=1, force_sign=True)
     .fmt_number(columns=["se", "off"], decimals=1)
     .fmt_number(columns=["drift"], decimals=2, force_sign=True)
-    .fmt_markdown(columns=["ci", "seeds", "note"])                    # [text](url) & `code` in both MD & HTML
+    .fmt_markdown(columns=["seeds", "note"])                          # [text](url) & `code` in both MD & HTML
     .tab_style(style.text(style="italic"), loc.stub(rows=pl.col("group") == "baselines"))
     .tab_style(style.text(decorate="line-through"), loc.stub(rows=pl.col("collapsed")))
     .tab_source_note("`sel = on_axis - off_axis` on a 0..5 judge scale.")
@@ -49,16 +49,16 @@ gt.cols_merge_uncert("sel", "se").write_raw_html("results.html")
 
 *Best dose per method. Baselines italic, collapsed rows struck through, both excluded from winner bold.*
 
-| group      | method                 |   [sel↑][sel] |            ±SE | `-1 0             +5`   |   [off↓][off] |   [drift→0][drift] | seeds   | note               |
-|:-----------|:-----------------------|--------------:|---------------:|:------------------------|--------------:|-------------------:|:--------|:-------------------|
-| candidates | 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> | `···┆·········├●─┤··`   |           0.6 |              +0.12 | `●●●●●` | [log](out/a.jsonl) |
-|            | &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> | `···┆········├●┤····`   |       **0.4** |          **+0.02** | `●●●●●` | lower leak         |
-|            | vjp_persona            |          +1.8 | <sub>0.4</sub> | `···┆··├─●──┤·······`   |           0.7 |              +0.09 | `●●●○●` | 5 doses            |
-|            | vjp_hs_proj            |          +1.5 | <sub>0.5</sub> | `···┆├───●─┤········`   |           0.6 |              -0.18 | `●····` | ⚠️ 1 seed          |
-|            | ~~vjp_raw (α=8)~~      |          +0.1 | <sub>0.2</sub> | `··├●┤··············`   |           0.1 |               0.00 | `○○○○○` | collapsed          |
-|            |                        |               |                |                         |               |                    |         |                    |
-| baselines  | *mean_diff*            |          +1.1 | <sub>0.3</sub> | `···┆├─●─┤··········`   |           1.2 |              +0.25 | `●●●●●` | baseline           |
-|            | *random*               |          +0.4 | <sub>0.4</sub> | `··├─●──┤···········`   |           0.4 |              -0.01 | `○●○○○` | null floor         |
+| group      | method                 |   [sel↑][sel] |            ±SE |   [off↓][off] |   [drift→0][drift] | seeds   | note               |
+|:-----------|:-----------------------|--------------:|---------------:|--------------:|-------------------:|:--------|:-------------------|
+| candidates | 🏆&nbsp;vjp_delta       |      **+3.8** | <sub>0.3</sub> |           0.6 |              +0.12 | `●●●●●` | [log](out/a.jsonl) |
+|            | &nbsp;&nbsp;↳ + L2 reg |          +3.4 | <sub>0.2</sub> |       **0.4** |          **+0.02** | `●●●●●` | lower leak         |
+|            | vjp_persona            |          +1.8 | <sub>0.4</sub> |           0.7 |              +0.09 | `●●●○●` | 5 doses            |
+|            | vjp_hs_proj            |          +1.5 | <sub>0.5</sub> |           0.6 |              -0.18 | `●····` | ⚠️ 1 seed          |
+|            | ~~vjp_raw (α=8)~~      |          +0.1 | <sub>0.2</sub> |           0.1 |               0.00 | `○○○○○` | collapsed          |
+|            |                        |               |                |               |                    |         |                    |
+| baselines  | *mean_diff*            |          +1.1 | <sub>0.3</sub> |           1.2 |              +0.25 | `●●●●●` | baseline           |
+|            | *random*               |          +0.4 | <sub>0.4</sub> |           0.4 |              -0.01 | `○●○○○` | null floor         |
 
 [sel]: scripts/score.py#L42 "on_axis minus off_axis"
 [off]: scripts/score.py#L28 "movement on unrelated prompts"
@@ -117,21 +117,28 @@ Made-up numbers, from `examples/steering.py`. On GitHub the headers are hoverabl
 
 [^2]: A row chosen from seven points had more chances to look good than one chosen from five, so read two nearby scores as tied rather than ranked.
 
-## Why one number per column?
+<!-- drafted by AGY/Gemini -->
+## Design principles
 
-Tables exist to let your eyes scan one comparable number straight down a column:
+- One right-aligned number per column, fixed decimals (call `to_markdown(gt)` before `cols_merge_uncert()` for HTML-only merges):
+  > Numbers that represent quantitative values, as opposed to those that are merely identifiers (e.g., customer numbers), should always be aligned to the right.<br>
+  > <sub>Stephen Few, *Show Me the Numbers* (2012), p. 171</sub>
 
-- **One number per numeric cell** (Stephen Few, *Show Me the Numbers*, ch. 8, pp. 168–174, 184; A.S.C. Ehrenberg, *"Rudiments of Numeracy"*, 1977; Edward Tufte, *VDQI*, pp. 171–172; Jon Schwabish, *"Ten Guidelines for Better Tables"*, 2020). Right-aligning decimal places only works when each cell holds a single number. Packing `a / b`, `a ± b`, `a (b%)`, or `a [c, d]` into one cell shifts the main value sideways whenever the second number changes width, breaks browser sorting, and breaks `ok-tables`' numeric right-alignment.
-- **Put uncertainty and bounds in adjacent columns to the right** — e.g. `score↑ | ±SE` or `tab_spanner("score (95% CI)", ["est", "lo", "hi"])`, removing repeated units or brackets from every row (Schwabish #7; Simon Fear's `booktabs` convention). Mute `±SE` / `lo` / `hi` with `.pipe(cols_muted, "se")` (grey in HTML, `<sub>` in Markdown, automatically skipping nulls), so italic stays reserved for baseline/control rows.
-- **Need merged cells in HTML only?** Call `to_markdown(gt)` *before* `cols_merge_uncert()` / `cols_merge_range()` so Markdown keeps clean separate right-aligned columns while HTML gets merged cells that still sort numerically:
+- Uncertainty in the adjacent column to the right, muted with `cols_muted()`:
+  > Quantitative values that are derived from another set of quantitative values using a calculation should generally be placed in a column just to the right of the column from which they were derived.<br>
+  > <sub>Stephen Few, *Show Me the Numbers* (2012), p. 168</sub>
 
-  ```python
-  Path("results.md").write_text(to_markdown(gt))                         # separate score↑ | ±SE
-  gt.cols_merge_uncert("score", "SE").write_raw_html("results.html")     # merged in HTML, still sortable
-  ```
+- Group labels once per block (`group_style="column"`) and indented variants (`subrow()`):
+  > Because all the rows pertaining to each state are grouped together, it isn’t necessary to repeat the name of the state on each row.<br>
+  > <sub>Stephen Few, *Show Me the Numbers* (2012), p. 182</sub>
 
-- **Stretch Markdown without breaking alignment:** use `whisker()` or `delta_bar()` with `axis_header()` (aligning `0` directly over `┆`), `strip()` for per-seed pass/fail dots, `subrow("+ L2")` for indented ablation rows, `to_markdown(gt, group_style="column" | "blank")` for block grouping, `style.text(decorate="line-through")` for disqualified rows, and `.pipe(cols_rank, exclude_groups="baselines", drift="zero")` (or `exclude_rows=pl.col(...)` on a `.cols_hide()` column) so baselines do not steal bold on `down`/`zero` columns.
-- **Keep prose out of cells.** Use `tab_source_note()` and `tab_footnote()` (or bullets below the table) for sentences, and keep any trailing `notes` column to short ≤4-word tags and links.
+- Sparing emphasis (`cols_rank` bolds the best non-excluded cell; keep colour emojis to one or two spots):
+  > Pure, bright or very strong colors have loud, unbearable effects when they stand unrelieved over large areas adjacent to each other, but extraordinary effects can be achieved when they are used sparingly on or between dull background tones.<br>
+  > <sub>Eduard Imhof, *Cartographic Relief Presentation* (1982, trans. H. J. Steward), p. 72, in Edward Tufte, *Envisioning Information* (1990), p. 81</sub>
+
+- No prose in narrow cells (put sentences in `tab_source_note()` or `tab_footnote()`; use `spark()`, `bar()`, `whisker()`, `delta_bar()`, `axis_header()`, or `strip()` for inline tracks):
+  > If the lines are too short, readers cannot make maximum use of their peripheral vision.<br>
+  > <sub>Mary C. Dyson, *Legible Typography* (2019), ch. 6</sub>
 
 ## Limitations
 
